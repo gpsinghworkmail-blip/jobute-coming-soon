@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Post a job | JobUte</title>
+<link rel="icon" href="favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="jobs.css">
+</head>
+<body>
+<header><div class="wrap"><a href="/"><img src="logo.png" alt="JobUte home"></a></div></header>
+<main class="wrap">
+<h1>Post a job free</h1>
+<p class="sub">Tell us what you need. Local tradies who do that work get it and send you quotes.</p>
+<form id="post" class="box"><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<h2>The job</h2>
+<div class="field"><label for="trade">Type of job</label><select id="trade" name="trade" required><option value="">Choose one</option><option>Landscaping &amp; turf</option><option>Retaining walls</option><option>Concreting &amp; driveways</option><option>Fencing</option><option>Earthworks &amp; drainage</option><option>Epoxy flooring</option><option>Plumbing</option><option>Electrical</option><option>Roofing &amp; gutters</option><option>Painting</option><option>Tiling &amp; bathrooms</option><option>Cleaning &amp; rubbish removal</option><option>Handyman</option><option>Other</option></select></div>
+<div class="row"><div class="field"><label for="suburb">Suburb</label><input id="suburb" name="suburb" required maxlength="60" autocomplete="address-level2"></div><div class="field"><label for="region">Part of Sydney</label><select id="region" name="region" required><option value="">Choose one</option><option value="South West Sydney">South West Sydney (Liverpool, Campbelltown, Camden, Fairfield)</option><option value="Western Sydney">Western Sydney (Parramatta, Blacktown, Penrith)</option><option value="Hills &amp; North West">Hills &amp; North West (Castle Hill, Rouse Hill, Box Hill)</option><option value="North Shore &amp; Northern Beaches">North Shore &amp; Northern Beaches (Chatswood, Hornsby, Manly)</option><option value="Inner West, City &amp; East">Inner West, City &amp; East (Marrickville, Sydney CBD, Bondi)</option><option value="South Sydney &amp; Shire">South Sydney &amp; Shire (Bankstown, Hurstville, Sutherland)</option></select></div></div>
+<div class="field"><label for="details">What needs doing?</label><textarea id="details" name="details" rows="5" required maxlength="2000" placeholder="Sizes, materials, access, anything there now"></textarea><p class="fine">Tradies see this. Leave out your address and phone number.</p></div>
+<div class="row"><div class="field"><label for="budget">Budget <small>(optional)</small></label><input id="budget" name="budget" maxlength="60" placeholder="e.g. about $5,000"></div>
+<div class="field"><label for="timing">When? <small>(optional)</small></label><input id="timing" name="timing" maxlength="60" placeholder="e.g. next month"></div></div>
+<h2>Your details</h2><p class="fine top">Only the tradie you pick sees these.</p>
+<div class="row"><div class="field"><label for="name">Your name</label><input id="name" name="name" required maxlength="80" autocomplete="name"></div>
+</div>
+<div class="row"><div class="field"><label for="mobile">Mobile</label><input id="mobile" name="mobile" type="tel" required autocomplete="tel" placeholder="0400 000 000"></div>
+<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="email"></div></div>
+<label class="check"><input type="checkbox" name="terms" required> I accept the <a href="terms.html" target="_blank" rel="noopener">terms</a></label>
+<button class="btn" type="submit">Post my job</button><p class="msg" role="alert"></p>
+<p class="fine">We'll email you a link to confirm. See our <a href="privacy.html">privacy policy</a>.</p></form>
+</main>
+<footer><div class="wrap">JobUte is one of the businesses run by StillForm Projects, Sydney NSW. <a href="mailto:info@jobute.com.au">Contact</a> <a href="privacy.html">Privacy</a> <a href="terms.html">Terms</a></div></footer>
+<script src="jobs.js"></script>
+</body>
+</html>

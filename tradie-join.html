@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Get local jobs | JobUte</title>
+<link rel="icon" href="favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="jobs.css">
+</head>
+<body>
+<header><div class="wrap"><a href="/"><img src="logo.png" alt="JobUte home"></a></div></header>
+<main class="wrap">
+<h1>Get local jobs sent to you</h1>
+<p class="sub">When a homeowner posts a job that fits, you get a link to see it and quote. No sign-up or lead fees. You pay 10% on jobs you win, never more than $650 a job.</p>
+<form id="join" class="box"><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<div class="row"><div class="field"><label for="name">Your name</label><input id="name" name="name" required maxlength="80" autocomplete="name"></div>
+<div class="field"><label for="business">Business name</label><input id="business" name="business" required maxlength="120" autocomplete="organization"></div></div>
+<div class="row"><div class="field"><label for="mobile">Mobile</label><input id="mobile" name="mobile" type="tel" required autocomplete="tel" placeholder="0400 000 000"></div>
+<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="email"></div></div>
+<fieldset><legend>Work you do</legend><div class="checks"><label class="check"><input type="checkbox" name="trades" value="Landscaping &amp; turf"> Landscaping &amp; turf</label><label class="check"><input type="checkbox" name="trades" value="Retaining walls"> Retaining walls</label><label class="check"><input type="checkbox" name="trades" value="Concreting &amp; driveways"> Concreting &amp; driveways</label><label class="check"><input type="checkbox" name="trades" value="Fencing"> Fencing</label><label class="check"><input type="checkbox" name="trades" value="Earthworks &amp; drainage"> Earthworks &amp; drainage</label><label class="check"><input type="checkbox" name="trades" value="Epoxy flooring"> Epoxy flooring</label><label class="check"><input type="checkbox" name="trades" value="Plumbing"> Plumbing</label><label class="check"><input type="checkbox" name="trades" value="Electrical"> Electrical</label><label class="check"><input type="checkbox" name="trades" value="Roofing &amp; gutters"> Roofing &amp; gutters</label><label class="check"><input type="checkbox" name="trades" value="Painting"> Painting</label><label class="check"><input type="checkbox" name="trades" value="Tiling &amp; bathrooms"> Tiling &amp; bathrooms</label><label class="check"><input type="checkbox" name="trades" value="Cleaning &amp; rubbish removal"> Cleaning &amp; rubbish removal</label><label class="check"><input type="checkbox" name="trades" value="Handyman"> Handyman</label><label class="check"><input type="checkbox" name="trades" value="Other"> Other</label></div></fieldset>
+<fieldset><legend>Areas you cover</legend><div class="checks"><label class="check"><input type="checkbox" name="regions" value="South West Sydney"> South West Sydney</label><label class="check"><input type="checkbox" name="regions" value="Western Sydney"> Western Sydney</label><label class="check"><input type="checkbox" name="regions" value="Hills &amp; North West"> Hills &amp; North West</label><label class="check"><input type="checkbox" name="regions" value="North Shore &amp; Northern Beaches"> North Shore &amp; Northern Beaches</label><label class="check"><input type="checkbox" name="regions" value="Inner West, City &amp; East"> Inner West, City &amp; East</label><label class="check"><input type="checkbox" name="regions" value="South Sydney &amp; Shire"> South Sydney &amp; Shire</label></div></fieldset>
+<div class="row"><div class="field"><label for="abn">ABN <small>(optional)</small></label><input id="abn" name="abn" inputmode="numeric" maxlength="20"></div>
+<div class="field"><label for="licence">Licence number <small>(optional)</small></label><input id="licence" name="licence" maxlength="40"></div></div>
+<label class="check"><input type="checkbox" name="agree" required> Email me new jobs that match my trade and areas</label>
+<p class="fine">Every alert has a link to stop them.</p>
+<label class="check"><input type="checkbox" name="terms" required> I accept the <a href="terms.html" target="_blank" rel="noopener">terms</a></label>
+<button class="btn" type="submit">Join JobUte</button><p class="msg" role="alert"></p>
+<p class="fine">See our <a href="privacy.html">privacy policy</a>.</p></form>
+</main>
+<footer><div class="wrap">JobUte is one of the businesses run by StillForm Projects, Sydney NSW. <a href="mailto:info@jobute.com.au">Contact</a> <a href="privacy.html">Privacy</a> <a href="terms.html">Terms</a></div></footer>
+<script src="jobs.js"></script>
+</body>
+</html>
