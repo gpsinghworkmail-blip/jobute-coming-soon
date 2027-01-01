@@ -16,7 +16,7 @@
     b.onclick = async function () { b.disabled = true; m.textContent = ''; try { await fn(); } catch (e) { m.textContent = e.message; } b.disabled = false; }; return add(w, b, m);
   }
   function form(f, fn) { f.addEventListener('submit', async function (ev) { ev.preventDefault(); var b = f.querySelector('[type=submit]'), m = f.querySelector('.msg'); b.disabled = true; m.textContent = ''; try { await fn(new FormData(f)); } catch (e) { m.textContent = e.message; } b.disabled = false; }); }
-  var P = hash.get('p') || undefined;
+  var P = hash.get('p') || undefined, NONE = "Your job is posted, but we don't have a matching tradie in your area yet. We're signing up more.";
 
   if ($('#post')) form($('#post'), async function (d) { var b = Object.fromEntries(d); b.terms = d.has('terms'); b.preview = P; var r = await call('post', b); done('Check your email', 'We sent a link to ' + b.email + '. Open it to send your job to local tradies. Check your junk folder if it takes a few minutes.', r.link); });
   if ($('#join')) form($('#join'), async function (d) { var b = Object.fromEntries(d); b.trades = d.getAll('trades'); b.regions = d.getAll('regions'); b.agree = d.has('agree'); b.terms = d.has('terms'); b.sms = d.has('sms'); b.preview = P; var r = await call('join', b); done('Check your email', 'We sent a link to ' + b.email + '. Open it to start getting jobs.', r.link); });
@@ -50,7 +50,7 @@
   async function route() {
     var h = new URLSearchParams(location.hash.slice(1)), v;
     try {
-      if ((v = h.get('c'))) main.replaceChildren(el('h1', 'Send your job to tradies?'), el('p', 'Matching local tradies will get it now.', 'sub'), button('Yes, send it', async function () { var r = await call('confirm', { c: v }); history.replaceState(null, '', '#h=' + r.owner); owner(await call('owner', { h: r.owner }), r.owner); }));
+      if ((v = h.get('c'))) main.replaceChildren(el('h1', 'Send your job to tradies?'), el('p', "We'll send it to tradies who match your job and area.", 'sub'), button('Yes, send it', async function () { var r = await call('confirm', { c: v }); history.replaceState(null, '', '#h=' + r.owner); owner(await call('owner', { h: r.owner }), r.owner); if (r.tradies === 0) $('.sub').textContent = NONE; }));
       else if ((v = h.get('a'))) main.replaceChildren(el('h1', 'Start job alerts?'), el('p', "We'll send jobs that match your trade and areas.", 'sub'), button('Yes, start', async function () { var r = await call('activate', { t: v }); done("You're in, " + r.name, "We'll send you a link when a matching job is posted."); }));
       else if ((v = h.get('s'))) main.replaceChildren(el('h1', 'Stop job alerts?'), el('p', "You won't get any more job emails.", 'sub'), button('Stop alerts', async function () { await call('stop', { t: v }); done('Job alerts stopped', 'Changed your mind? Use the link in your first JobUte email to start them again.'); }));
       else if ((v = h.get('h'))) owner(await call('owner', { h: v }), v);
