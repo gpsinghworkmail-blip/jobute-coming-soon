@@ -14,6 +14,7 @@ const many = (v, list, name) => { const a = [...new Set(Array.isArray(v) ? v : [
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const money = (n) => "$" + Number(n).toLocaleString("en-AU", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
 export const feeCents = (price) => Math.min(Math.round(Number(price) * 10), 65000); // 10%, at most $650
+const LOOK = { display_name: "JobUte", button_color: "#4C8C2B", background_color: "#F6F8F4" }; // Stripe's page says JobUte, not the business name on the account
 const SHARED = ["paid", "refund_asked", "refunded"]; // fee states where contact details are shared
 
 export function makeApp({ sql, env, http = fetch }) {
@@ -87,7 +88,7 @@ export function makeApp({ sql, env, http = fetch }) {
     try {
       let p;
       if (!first) p = (await s.get("payment_intents", { customer: t.stripe_customer, limit: 100 })).data.find((i) => i.metadata?.fee === f.id);
-      p ||= await s.post("payment_intents", { amount: f.cents, currency: "aud", customer: t.stripe_customer, payment_method: t.stripe_pm, allowed_payment_method_types: ["card"], off_session: true, confirm: true, description: "JobUte fee for a job you won", metadata: { fee: f.id, job: f.job_id } }, `fee-${f.id}`);
+      p ||= await s.post("payment_intents", { amount: f.cents, currency: "aud", customer: t.stripe_customer, payment_method: t.stripe_pm, allowed_payment_method_types: ["card"], off_session: true, confirm: true, description: "JobUte fee for a job you won", statement_descriptor_suffix: "JOBUTE", metadata: { fee: f.id, job: f.job_id } }, `fee-${f.id}`);
       if (p.status === "succeeded") return markPaid(f, p.id);
       if (p.status === "processing") return f;
       return markDue(f, p.last_payment_error?.decline_code || p.status);
@@ -174,7 +175,7 @@ export function makeApp({ sql, env, http = fetch }) {
     async card(b) {
       const v = await act.view(b), t = await who(b), s = need(await cards(t.is_test)); if (b.agree !== true) throw new Bad("Tick the box so we can charge the fee when you win."); if (v.job.status !== "open") throw new Bad("This job is no longer taking quotes.");
       try {
-        const c = await s.post("checkout/sessions", { mode: "setup", currency: "aud", allowed_payment_method_types: ["card"], customer: await customer(t, s), success_url: back(b), cancel_url: back(b), custom_text: { submit: { message: "Nothing is charged now. When a homeowner picks your quote, JobUte charges this card 10% of your quote, never more than $650." } } });
+        const c = await s.post("checkout/sessions", { mode: "setup", currency: "aud", branding_settings: LOOK, allowed_payment_method_types: ["card"], customer: await customer(t, s), success_url: back(b), cancel_url: back(b), custom_text: { submit: { message: "Nothing is charged now. When a homeowner picks your quote, JobUte charges this card 10% of your quote, never more than $650." } } });
         await sql`update tradies set card_session=${c.id},card_terms=${TERMS} where id=${t.id}`; return { url: c.url };
       } catch (e) { throw busy(e); }
     },
@@ -213,7 +214,7 @@ export function makeApp({ sql, env, http = fetch }) {
       const t = await who(b), s = need(pay$(t.is_test)), f = await fee(v.job.id);
       try {
         if (f.session) { const c = await s.get("checkout/sessions/" + f.session); if (c.status === "open") return { url: c.url }; throw new Bad("Your payment is going through. Reload this page in a minute."); }
-        const c = await s.post("checkout/sessions", { mode: "payment", allowed_payment_method_types: ["card"], customer: await customer(t, s), line_items: [{ quantity: 1, price_data: { currency: "aud", unit_amount: f.cents, product_data: { name: `JobUte fee: ${v.job.trade} in ${v.job.suburb}` } } }], payment_intent_data: { setup_future_usage: "off_session", description: "JobUte fee for a job you won", metadata: { fee: f.id, job: f.job_id } }, custom_text: { submit: { message: "We'll also save this card for the 10% fee on jobs you win later, never more than $650 a job." } }, success_url: back(b), cancel_url: back(b) }, `pay-${f.id}-${f.attempt}`);
+        const c = await s.post("checkout/sessions", { mode: "payment", branding_settings: LOOK, allowed_payment_method_types: ["card"], customer: await customer(t, s), line_items: [{ quantity: 1, price_data: { currency: "aud", unit_amount: f.cents, product_data: { name: `JobUte fee: ${v.job.trade} in ${v.job.suburb}` } } }], payment_intent_data: { setup_future_usage: "off_session", description: "JobUte fee for a job you won", statement_descriptor_suffix: "JOBUTE", metadata: { fee: f.id, job: f.job_id } }, custom_text: { submit: { message: "We'll also save this card for the 10% fee on jobs you win later, never more than $650 a job." } }, success_url: back(b), cancel_url: back(b) }, `pay-${f.id}-${f.attempt}`);
         const [n] = await sql`update fees set session=${c.id} where id=${f.id} and status='due' and (session is null or session=${c.id}) returning id`;
         if (!n) { await s.post(`checkout/sessions/${c.id}/expire`).catch(() => {}); throw new Bad("The homeowner has picked another tradie."); }
         return { url: c.url };
