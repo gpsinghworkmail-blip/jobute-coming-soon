@@ -1,0 +1,12 @@
+// Deployed as the function `book-test`, against the "booktest" schema and a private photo bucket.
+import postgres from "npm:postgres@3.4.5";
+import { makeBook } from "./core.js";
+const env = (k: string) => Deno.env.get(k), SCHEMA = "booktest";
+const sql = postgres(env("SUPABASE_DB_URL")!, { prepare: false, max: 3, connection: { search_path: SCHEMA } });
+const base = env("SUPABASE_URL") + "/storage/v1/", auth = { Authorization: "Bearer " + env("SUPABASE_SERVICE_ROLE_KEY"), apikey: env("SUPABASE_SERVICE_ROLE_KEY")! };
+const store = {
+  async put(id: string, bytes: Uint8Array) { const r = await fetch(`${base}object/${SCHEMA}/${id}.jpg`, { method: "POST", headers: { ...auth, "Content-Type": "image/jpeg" }, body: bytes }); if (!r.ok) throw new Error("photo store " + r.status); },
+  async url(id: string) { const r = await fetch(`${base}object/sign/${SCHEMA}/${id}.jpg`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 3600 }) }); return r.ok ? env("SUPABASE_URL") + "/storage/v1" + (await r.json()).signedURL : null; },
+};
+const SITE = "https://TEST-SITE"; // the private test address
+Deno.serve(makeBook({ sql, env: (k: string) => k === "BOOK_SITE" ? SITE : env(k), store }));
