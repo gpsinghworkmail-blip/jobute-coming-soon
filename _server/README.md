@@ -2,7 +2,7 @@
 
 This is the source of the `jobs` function on Supabase (project "jobute"). Folders that start with `_` are not published on jobute.com.au.
 
-- `jobs/` is the function. Deploying it is a separate step from merging this repo.
+- `jobs/` is the function. Deploying it is a separate step from merging this repo. The deployed `index.ts` loads `jobs/core.js` from this repo at one fixed commit, so to deploy a change: commit, push, then redeploy `index.ts` with the new commit id.
 - `migrations/` holds the database changes.
 - `test/` runs the whole flow against a local Postgres and a pretend Stripe: `npm i --no-save postgres@3.4.5 && node _server/test/flow.test.mjs`. Set `PGURL` to an empty local database.
 
