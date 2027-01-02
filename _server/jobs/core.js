@@ -13,7 +13,11 @@ const pick = (v, list, name) => { if (!list.includes(v)) throw new Bad(`Choose $
 const many = (v, list, name) => { const a = [...new Set(Array.isArray(v) ? v : [])]; if (!a.length || a.some((x) => !list.includes(x))) throw new Bad(`Choose at least one ${name}.`); return a; };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const money = (n) => "$" + Number(n).toLocaleString("en-AU", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
-export const feeCents = (price) => Math.min(Math.round(Number(price) * 10), 65000); // 10%, at most $650
+export const gstCents = (total) => Math.round(total / 11); // the GST inside a total
+const exact = (cents) => "$" + (cents / 100).toLocaleString("en-AU", { minimumFractionDigits: 2 });
+const day = (d) => new Date(d).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long", year: "numeric" });
+const US = "StillForm Projects (JobUte), ABN 90 819 033 079";
+export const feeCents = (price) => { const f = Math.min(Math.round(Number(price) * 10), 65000); return f + Math.round(f / 10); }; // 10%, at most $650, plus 10% GST
 const LOOK = { display_name: "JobUte", button_color: "#4C8C2B", background_color: "#F6F8F4" }; // Stripe's page says JobUte, not the business name on the account
 const SHARED = ["paid", "refund_asked", "refunded"]; // fee states where contact details are shared
 
@@ -60,17 +64,22 @@ export function makeApp({ sql, env, http = fetch }) {
   const busy = (e) => { if (e instanceof StripeError) { console.error(e.message); return new Bad("We couldn't reach our card company, Stripe. Please try again in a minute."); } return e; };
 
   // Everything an email about a fee needs.
-  async function story(f) { const [x] = await sql`select j.id job_id,j.trade,j.suburb,j.is_test,j.name owner,j.mobile owner_mobile,j.email owner_email,j.owner_token,t.id tradie_id,t.name,t.business,t.email,t.mobile,t.token,t.card_label,q.price from fees f join jobs j on j.id=f.job_id join tradies t on t.id=f.tradie_id join quotes q on q.id=f.quote_id where f.id=${f.id}`; return { ...x, job: x.trade.toLowerCase(), amount: money(f.cents / 100), link: `${SITE}/job.html#t=${x.token}&j=${x.job_id}`, ref: { job: x.job_id, tradie: x.tradie_id } }; }
+  async function story(f) { const [x] = await sql`select j.id job_id,j.trade,j.suburb,j.is_test,j.name owner,j.mobile owner_mobile,j.email owner_email,j.owner_token,t.id tradie_id,t.name,t.business,t.abn,t.email,t.mobile,t.token,t.card_label,q.price from fees f join jobs j on j.id=f.job_id join tradies t on t.id=f.tradie_id join quotes q on q.id=f.quote_id where f.id=${f.id}`; return { ...x, job: x.trade.toLowerCase(), amount: money(f.cents / 100), link: `${SITE}/job.html#t=${x.token}&j=${x.job_id}`, ref: { job: x.job_id, tradie: x.tradie_id } }; }
 
   async function won(x, paidLines, adminLines) {
     await email(x.email, `You won the ${x.job} job in ${x.suburb}`, [`Hi ${x.name},`, `${x.owner} picked your quote. Call them on ${x.owner_mobile} or email ${x.owner_email}.`, ...paidLines], x.link, "See the job", x.ref);
     if (adminLines) await admin(x.is_test, `Job won: ${x.trade} in ${x.suburb}`, [`${x.business} (${x.email}) won this job at ${money(x.price)} including GST.`, ...adminLines], null, null, x.ref);
   }
+  // Sent on its own, without the homeowner's details, so a tradie can pass it to their accountant.
+  const paper = (x, title, n, when, rows) => email(x.email, `${title} ${n}: ${x.job} job in ${x.suburb}`, [...(x.is_test ? ["TEST. Not a real document. No money moved."] : []), `${title.toUpperCase()} ${n}`, `Date: ${day(when)}`, `From: ${US}`, `To: ${x.business}${x.abn ? `, ABN ${x.abn}` : ""}`, ...rows], null, null, x.ref);
+  const no = (f) => f.id.slice(0, 8).toUpperCase();
+
   // Only the call that changes the row sends the emails, so nobody gets them twice.
   async function markPaid(f, payment, late) {
     const [n] = await sql`update fees set status='paid',payment=${payment},paid_at=now() where id=${f.id} and status in('pending','due') returning *`; if (!n) return fee(f.job_id);
     const x = await story(n);
-    await won(x, [`We charged ${x.amount} to your card${late || !x.card_label ? "" : ` (${x.card_label})`}. This is JobUte's fee: 10% of your ${money(x.price)} quote, never more than $650. No GST is charged because StillForm Projects isn't registered for GST. Receipt ${n.id.slice(0, 8).toUpperCase()}.`, "If the job doesn't go ahead, use the button on the job page to ask for the fee back."], [`The ${x.amount} fee was charged to their card. You don't need to do anything.`]);
+    await won(x, [`We charged ${x.amount} to your card${late || !x.card_label ? "" : ` (${x.card_label})`}. This is JobUte's fee: 10% of your ${money(x.price)} quote plus GST, never more than $715 including GST. We've sent your tax invoice in a separate email.`, "If the job doesn't go ahead, use the button on the job page to ask for the fee back."], [`The ${x.amount} fee was charged to their card. You don't need to do anything.`]);
+    await paper(x, "Tax invoice", no(n), n.paid_at, [`For: JobUte fee for winning the ${x.job} job in ${x.suburb}. 10% of your ${money(x.price)} quote plus GST, never more than $715 including GST.`, `Price before GST: ${exact(n.cents - gstCents(n.cents))}`, `GST: ${exact(gstCents(n.cents))}`, `Total including GST: ${exact(n.cents)}. Paid by card.`]);
     if (late) await email(x.owner_email, `${x.business} is ready to go`, [`Hi ${x.owner},`, `${x.business} has confirmed your ${x.job} job. Call them on ${x.mobile} or email ${x.email}.`], `${SITE}/job.html#h=${x.owner_token}`, "See your job", x.ref);
     return n;
   }
@@ -175,7 +184,7 @@ export function makeApp({ sql, env, http = fetch }) {
     async card(b) {
       const v = await act.view(b), t = await who(b), s = need(await cards(t.is_test)); if (b.agree !== true) throw new Bad("Tick the box so we can charge the fee when you win."); if (v.job.status !== "open") throw new Bad("This job is no longer taking quotes.");
       try {
-        const c = await s.post("checkout/sessions", { mode: "setup", currency: "aud", branding_settings: LOOK, allowed_payment_method_types: ["card"], customer: await customer(t, s), success_url: back(b), cancel_url: back(b), custom_text: { submit: { message: "Nothing is charged now. When a homeowner picks your quote, JobUte charges this card 10% of your quote, never more than $650." } } });
+        const c = await s.post("checkout/sessions", { mode: "setup", currency: "aud", branding_settings: LOOK, allowed_payment_method_types: ["card"], customer: await customer(t, s), success_url: back(b), cancel_url: back(b), custom_text: { submit: { message: "Nothing is charged now. When a homeowner picks your quote, JobUte charges this card 10% of your quote plus GST, never more than $715 including GST." } } });
         await sql`update tradies set card_session=${c.id},card_terms=${TERMS} where id=${t.id}`; return { url: c.url };
       } catch (e) { throw busy(e); }
     },
@@ -205,7 +214,7 @@ export function makeApp({ sql, env, http = fetch }) {
       });
       if (!r) throw new Bad("This job already has a tradie or is closed."); const { j, t, f } = r;
       if (f) await charge(f, true);
-      else await won({ trade: j.trade, suburb: j.suburb, job: j.trade.toLowerCase(), owner: j.name, owner_mobile: j.mobile, owner_email: j.email, name: t.name, business: t.business, email: t.email, price: t.price, is_test: j.is_test, link: `${SITE}/job.html#t=${t.token}&j=${j.id}`, ref: { job: j.id, tradie: t.id } }, [], j.is_test ? null : [`JobUte fee to invoice: ${money(feeCents(t.price) / 100)} (10%, up to $650).`]);
+      else await won({ trade: j.trade, suburb: j.suburb, job: j.trade.toLowerCase(), owner: j.name, owner_mobile: j.mobile, owner_email: j.email, name: t.name, business: t.business, email: t.email, price: t.price, is_test: j.is_test, link: `${SITE}/job.html#t=${t.token}&j=${j.id}`, ref: { job: j.id, tradie: t.id } }, [], j.is_test ? null : [`JobUte fee to invoice: ${money(feeCents(t.price) / 100)} (10% plus GST, up to $715 including GST).`]);
       return act.owner(b);
     },
     // The card was declined at the time of winning: pay on Stripe's page instead.
@@ -214,7 +223,7 @@ export function makeApp({ sql, env, http = fetch }) {
       const t = await who(b), s = need(pay$(t.is_test)), f = await fee(v.job.id);
       try {
         if (f.session) { const c = await s.get("checkout/sessions/" + f.session); if (c.status === "open") return { url: c.url }; throw new Bad("Your payment is going through. Reload this page in a minute."); }
-        const c = await s.post("checkout/sessions", { mode: "payment", branding_settings: LOOK, allowed_payment_method_types: ["card"], customer: await customer(t, s), line_items: [{ quantity: 1, price_data: { currency: "aud", unit_amount: f.cents, product_data: { name: `JobUte fee: ${v.job.trade} in ${v.job.suburb}` } } }], payment_intent_data: { setup_future_usage: "off_session", description: "JobUte fee for a job you won", statement_descriptor_suffix: "JOBUTE", metadata: { fee: f.id, job: f.job_id } }, custom_text: { submit: { message: "We'll also save this card for the 10% fee on jobs you win later, never more than $650 a job." } }, success_url: back(b), cancel_url: back(b) }, `pay-${f.id}-${f.attempt}`);
+        const c = await s.post("checkout/sessions", { mode: "payment", branding_settings: LOOK, allowed_payment_method_types: ["card"], customer: await customer(t, s), line_items: [{ quantity: 1, price_data: { currency: "aud", unit_amount: f.cents, product_data: { name: `JobUte fee: ${v.job.trade} in ${v.job.suburb}` } } }], payment_intent_data: { setup_future_usage: "off_session", description: "JobUte fee for a job you won", statement_descriptor_suffix: "JOBUTE", metadata: { fee: f.id, job: f.job_id } }, custom_text: { submit: { message: "We'll also save this card for the fee on jobs you win later: 10% plus GST, never more than $715 a job including GST." } }, success_url: back(b), cancel_url: back(b) }, `pay-${f.id}-${f.attempt}`);
         const [n] = await sql`update fees set session=${c.id} where id=${f.id} and status='due' and (session is null or session=${c.id}) returning id`;
         if (!n) { await s.post(`checkout/sessions/${c.id}/expire`).catch(() => {}); throw new Bad("The homeowner has picked another tradie."); }
         return { url: c.url };
@@ -244,7 +253,8 @@ export function makeApp({ sql, env, http = fetch }) {
     async refund(b) {
       const f = await asked(b, "refund_asked"), x = await story(f), s = need(pay$(x.is_test));
       try { await s.post("refunds", { payment_intent: f.payment, metadata: { fee: f.id } }, `refund-${f.id}`); } catch (e) { if (e.code !== "charge_already_refunded") throw busy(e); }
-      const [n] = await sql`update fees set status='refunded',refunded_at=now() where id=${f.id} and status='refund_asked' returning id`;
+      const [n] = await sql`update fees set status='refunded',refunded_at=now() where id=${f.id} and status='refund_asked' returning *`;
+      if (n) await paper(x, "Adjustment note", no(n), n.refunded_at, [`For: full refund of the JobUte fee on tax invoice ${no(n)}, dated ${day(n.paid_at)}, because the job didn't go ahead.`, `GST refunded: ${exact(gstCents(n.cents))}`, `Total refunded including GST: ${exact(n.cents)}`]);
       if (n) await email(x.email, `Your ${x.amount} JobUte fee is being refunded`, [`Hi ${x.name},`, `We've refunded the ${x.amount} fee for the ${x.job} job in ${x.suburb}. It usually takes 5 to 10 business days to reach your card.`], null, null, x.ref);
       return act.refund_view(b);
     },
