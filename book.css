@@ -19,3 +19,6 @@
 
 .badges .badge{margin:0 6px 6px 0}.todo{list-style:none;padding:0;margin:0 0 12px}.todo li{padding:3px 0}.testing{border:1px dashed var(--line);border-radius:8px;padding:10px 14px;margin-top:14px;font-size:14px}.box.testing{padding:20px;margin-top:0}.checking{border-top:1px solid #e3e7df;padding:14px 0}.check small{color:var(--muted)}ol{padding-left:22px}
 .win .badge{background:#fff}
+.stars{color:#b36b00;letter-spacing:1px;font-size:18px}.rating{margin:0 0 8px;font-size:15px}.say{margin:0 0 12px}.say small{display:block;color:var(--muted)}.gap{margin-bottom:22px}
+.rate{display:flex;gap:4px;margin:0 0 12px}.rate button{width:52px;height:52px;border:0;background:none;font-size:36px;line-height:1;color:#b36b00;cursor:pointer;padding:0}
+.visit{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid #e3e7df;font-size:15px}.visit span{color:var(--muted)}a.btn.ghost,.box a.btn.ghost{background:#fff;color:var(--char)}

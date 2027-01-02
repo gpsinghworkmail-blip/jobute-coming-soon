@@ -25,5 +25,22 @@ window.Book = (function () {
   B.KINDS = { abn: 'ABN', id: 'ID', insurance: 'Insurance', licence: 'Licence' };
   // Only ever built from checks that are current today.
   B.badges = function (list) { var w = B.el('p', null, 'badges'); list.forEach(function (c) { w.append(B.el('span', B.KINDS[c.kind] + ' checked ' + B.date(c.on), 'badge')); }); return w; };
+  B.day = function (d) { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); };
+  // Ratings come only from customers with a finished, paid job.
+  B.stars = function (n) { var s = B.el('span', '\u2605\u2605\u2605\u2605\u2605'.slice(0, n) + '\u2606\u2606\u2606\u2606\u2606'.slice(0, 5 - n), 'stars'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', n + ' out of 5 stars'); return s; };
+  B.rating = function (r) { return r && r.n ? B.add(B.el('p', null, 'rating'), B.stars(Math.round(r.avg)), ' ' + r.avg + ' out of 5, from ' + r.n + (r.n > 1 ? ' finished jobs' : ' finished job')) : B.el('p', 'No ratings yet', 'fine'); };
+  B.pics = function (list, alt) { if (!list || !list.length) return null; var t = B.el('div', null, 'thumbs'); list.filter(Boolean).forEach(function (u) { var a = B.el('a'), i = B.el('img'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; i.src = u; i.alt = alt || 'Job photo'; t.append(B.add(a, i)); }); return t; };
+  // Add 1 to 4 photos. `list` holds {src, id}; `send` gives back {id}.
+  B.photos = function (list, send) {
+    var w = B.el('div'), t = B.el('div', null, 'thumbs'), m = B.el('p', '', 'msg'), l = B.el('label', null, 'file'), i = B.el('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = true; m.setAttribute('role', 'alert');
+    function gone(p) { var n = list.indexOf(p); if (n >= 0) list.splice(n, 1); }
+    function draw() { t.replaceChildren(); list.forEach(function (p) { var f = B.el('figure'), g = B.el('img'), x = B.el('button', '\u00d7'); g.src = p.src; g.alt = p.id ? 'Your photo' : 'Sending photo'; g.style.opacity = p.id ? 1 : .4; x.type = 'button'; x.setAttribute('aria-label', 'Remove photo'); x.onclick = function () { gone(p); draw(); }; t.append(B.add(f, g, x)); }); l.hidden = list.length >= 4; }
+    i.onchange = async function () {
+      document.querySelectorAll('main .msg').forEach(function (x) { x.textContent = ''; }); var files = [].slice.call(i.files, 0, 4 - list.length); i.value = '';
+      await Promise.all(files.map(async function (file) { var p; try { p = { src: await B.shrink(file) }; list.push(p); draw(); p.id = (await send(p.src.split(',')[1])).id; } catch (e) { gone(p); m.textContent = e.message; } draw(); }));
+    };
+    w.ids = function () { if (list.some(function (p) { return !p.id; })) throw new Error('Wait for your photos to finish.'); return list.map(function (p) { return p.id; }); };
+    draw(); return B.add(w, t, B.add(l, i, B.el('span', 'Add photos')), m);
+  };
   return B;
 })();

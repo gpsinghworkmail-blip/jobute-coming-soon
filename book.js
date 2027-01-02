@@ -47,7 +47,7 @@
   function price(s) { return info.prices.find(function (p) { return p.service === S.service && p.size === s; }); }
   function priceTag(p) { return p.cents ? money(p.cents) + (p.sample ? ' (pretend)' : '') : 'PRICE TBC'; }
   function size() {
-    if (!S.service) return job(); var J = JOBS[S.service]; show(J.name, null, 3);
+    if (!S.service) return job(); var J = JOBS[S.service]; show(J.name, S.again ? "We've filled in your answers from last time. Check them and pick a new day." : null, 3);
     var inc = el('div', null, 'box'), c = el('div', null, 'cols'); [["What's included", J.yes], ["What's not", J.no]].forEach(function (x) { var d = el('div'), u = el('ul'); x[1].forEach(function (t) { u.append(el('li', t)); }); c.append(add(d, el('h3', x[0]), u)); }); main.append(add(inc, c));
     main.append(el('h2', 'Choose a size')); var picks = [];
     Object.keys(J.sizes).forEach(function (s) { var p = price(s), b = el('button', null, 'pick'); b.type = 'button'; b.setAttribute('aria-pressed', S.size === s); add(b, add(el('b', s[0].toUpperCase() + s.slice(1)), el('span', priceTag(p), p.cents ? '' : 'tbc')), el('span', J.sizes[s])); b.onclick = function () { S.size = s; picks.forEach(function (x) { x.setAttribute('aria-pressed', x === b); }); }; picks.push(b); main.append(b); });
@@ -58,45 +58,54 @@
     main.append(B.button('Next: date and time', async function () {
       if (!S.size) throw new Error('Choose a size.'); if (J.ask.some(function (a, n) { return S.answers[n] === undefined; })) throw new Error('Answer each Quick check question.');
       if (J.ask.some(function (a, n) { return S.answers[n] !== a[1]; })) return go(unusual);
-      if (S.photos.some(function (p) { return !p.id; })) throw new Error('Wait for your photos to finish.'); if (!S.photos.length) throw new Error('Add at least 1 photo.');
+      if (S.photos.some(function (p) { return !p.id; })) throw new Error('Wait for your photos to finish.'); if (!S.photos.length && !reuse()) throw new Error('Add at least 1 photo.');
       if (!price(S.size).cents) throw new Error("The price for this size isn't set yet, so it can't be booked."); go(time);
     })); back();
   }
   function tooBig() { quote('This one needs a quote', 'Book now covers set sizes only. Post your job free and local tradies will send you a price.'); }
   function unusual() { quote('This one needs a quote', 'From your answers, a tradie should look at this job before giving a price. Post it free and mention anything unusual.' + (S.service === 'rubbish' ? ' Asbestos needs a licensed removalist.' : '')); }
   function photos(J) {
-    var w = el('div', null, 'box'), t = el('div', null, 'thumbs'), m = el('p', '', 'msg'), l = el('label', null, 'file'), i = el('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = true; m.setAttribute('role', 'alert');
-    function draw() { t.replaceChildren(); S.photos.forEach(function (p) { var f = el('figure'), g = el('img'), x = el('button', '\u00d7'); g.src = p.src; g.alt = p.id ? 'Your photo' : 'Sending photo'; g.style.opacity = p.id ? 1 : .4; x.type = 'button'; x.setAttribute('aria-label', 'Remove photo'); x.onclick = function () { S.photos = S.photos.filter(function (y) { return y !== p; }); draw(); }; t.append(add(f, g, x)); }); l.hidden = S.photos.length >= 4; }
-    i.onchange = async function () {
-      main.querySelectorAll('.msg').forEach(function (x) { x.textContent = ''; }); var files = [].slice.call(i.files, 0, 4 - S.photos.length); i.value = '';
-      await Promise.all(files.map(async function (file) { var p; try { p = { src: await B.shrink(file) }; S.photos.push(p); draw(); p.id = (await call('photo', { data: p.src.split(',')[1] })).id; } catch (e) { S.photos = S.photos.filter(function (y) { return y !== p; }); m.textContent = e.message; } draw(); }));
-    };
-    draw(); return add(w, el('h2', 'Photos'), el('p', J.photo + ' 1 to 4 photos. Tradies see these before they take your job.', 'fine top'), t, add(l, i, el('span', 'Add photos')), m);
+    var w = add(el('div', null, 'box'), el('h2', 'Photos'));
+    if (reuse()) add(w, el('p', "We'll use your photos from last time. Add new ones if anything has changed.", 'fine top'), B.pics(S.old.photos, 'Photo from last time'));
+    else w.append(el('p', J.photo + ' 1 to 4 photos. Tradies see these before they take your job.', 'fine top'));
+    return add(w, B.photos(S.photos, function (d) { return call('photo', { data: d }); }));
+  }
+  function reuse() { return S.again && S.old.service === S.service && S.old.photos.length; }
+  // "Book again" opens the size step with last time's answers, but the safety questions are always asked fresh.
+  async function again(t) {
+    if (!info) info = await call('start'); var o = await call('again', { b: t }), r = await call('area', { postcode: o.postcode }); S = { photos: [], answers: {}, again: t, old: o, postcode: o.postcode, service: o.service, size: o.size, suburb: o.suburb, suburbs: r.suburbs, d: { address: o.address, notes: o.notes || '', name: o.name, mobile: o.mobile, email: o.email } };
+    history.replaceState({ step: r.suburbs ? 'size' : 'wait' }, '', location.pathname); if (r.suburbs) size(); else wait();
   }
   async function time() {
     if (!S.size) return size(); show('When suits you?', 'Your tradie arrives in the time you choose. Bookings start from tomorrow or the day after.', 4); var hold = el('p', 'Loading times...', 'fine'), mine = turn; main.append(hold);
     try { S.days = (await call('days')).days; } catch (e) { if (mine === turn) { hold.textContent = e.message; back(); } return; } if (mine !== turn) return; hold.remove(); // they may have moved on while this loaded
-main.append(picker(S.days, S)); main.append(B.button('Next: your details', async function () { if (!S.day || !S.slot) throw new Error('Choose a day and an arrival time.'); go(pay); })); back();
+    main.append(picker(S.days, S)); if (S.service === 'mowing') main.append(often()); main.append(B.button('Next: your details', async function () { if (!S.day || !S.slot) throw new Error('Choose a day and an arrival time.'); go(pay); })); back();
+  }
+  var OFTEN = { '': ['Just once', ''], week: ['Every week', 'every week'], fortnight: ['Every fortnight', 'every fortnight'], month: ['Every month', 'every month'] };
+  function often() {
+    var w = add(el('div', null, 'box'), el('h2', 'How often?')), all = []; Object.keys(OFTEN).forEach(function (k) { var b = el('button', OFTEN[k][0], 'pick'); b.type = 'button'; b.setAttribute('aria-pressed', (S.every || '') === k); b.onclick = function () { S.every = k; all.forEach(function (x) { x.setAttribute('aria-pressed', x === b); }); }; all.push(b); w.append(b); });
+    return add(w, el('p', 'Skip a visit or stop any time. You pay for one visit at a time.', 'fine'));
   }
   // Writes the chosen day and slot onto `P`.
   function picker(days, P) {
     if (!days[P.day]) P.day = P.slot = '';
-    var f = el('div', null, 'box'), l = el('label', 'Day'), s = el('select'), slots = el('div'); s.id = 'day'; l.htmlFor = 'day'; s.append(new Option('Choose a day', '')); Object.keys(days).sort().forEach(function (d) { s.append(new Option(new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }), d)); });
+    var f = el('div', null, 'box'), l = el('label', 'Day'), s = el('select'), slots = el('div'); s.id = 'day'; l.htmlFor = 'day'; s.append(new Option('Choose a day', '')); Object.keys(days).sort().forEach(function (d) { s.append(new Option(B.day(d), d)); });
     function draw() { slots.replaceChildren(); if (!P.day) return; slots.append(el('h3', 'Arrival time')); if (days[P.day].indexOf(P.slot) < 0) P.slot = ''; days[P.day].forEach(function (k) { var b = el('button', { '08': '8am to 11am', 11: '11am to 2pm', 14: '2pm to 5pm' }[k], 'pick'); b.type = 'button'; b.setAttribute('aria-pressed', P.slot === k); b.onclick = function () { P.slot = k; draw(); slots.querySelector('[aria-pressed=true]').focus(); }; slots.append(b); }); }
     s.value = P.day || ''; s.onchange = function () { P.day = s.value; draw(); }; draw(); return add(f, l, s, slots);
   }
-  function whenText() { return new Date(S.day + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ', ' + info.slots[S.slot]; }
+  function whenText() { return B.day(S.day) + ', ' + info.slots[S.slot]; }
   function pay() {
-    if (!S.slot) return time(); var p = price(S.size), D = S.d || (S.d = {}); show('Check and pay', null, 5);
-    var sum = add(el('div', null, 'box'), el('h2', JOBS[S.service].name), B.facts({ Size: S.size[0].toUpperCase() + S.size.slice(1), When: whenText(), Where: S.postcode })), t = el('div', null, 'total'); add(t, el('span', 'Full price'), el('span', priceTag(p))); add(sum, t, el('p', 'Nothing more to pay for what is included.', 'fine')); main.append(sum);
+    if (!S.slot) return time(); var every = S.service === 'mowing' && S.every ? S.every : '', p = price(S.size), D = S.d || (S.d = {}); show('Check and pay', null, 5);
+    var sum = add(el('div', null, 'box'), el('h2', JOBS[S.service].name), B.facts({ Size: S.size[0].toUpperCase() + S.size.slice(1), When: whenText(), Repeats: every && OFTEN[every][0], Where: S.postcode })), t = el('div', null, 'total'); add(t, el('span', every ? 'Full price, this visit' : 'Full price'), el('span', priceTag(p))); add(sum, t, el('p', every ? 'You pay for this visit now. Each later visit is paid on its own.' : 'Nothing more to pay for what is included.', 'fine')); main.append(sum);
     var f = el('div', null, 'box'), sl = el('label', 'Suburb'), sb = el('select'), sw = el('div', null, 'field'); sb.id = 'suburb'; sl.htmlFor = 'suburb'; sb.append(new Option('Choose your suburb', '')); S.suburbs.forEach(function (x) { sb.append(new Option(x, x)); }); sb.value = S.suburb || ''; sb.onchange = function () { S.suburb = sb.value; };
     var F = [['Street address', 'address', { maxlength: 120, autocomplete: 'street-address' }, 'We only pass this on to the tradie who takes your job.'], ['Anything they should know? (optional)', 'notes', { rows: 3, maxlength: 500, placeholder: 'e.g. side gate is unlocked, dog in yard' }, 'Only the tradie who takes your job sees this.'], ['Your name', 'name', { maxlength: 80, autocomplete: 'name' }], ['Mobile', 'mobile', { type: 'tel', autocomplete: 'tel', placeholder: '0400 000 000' }], ['Email', 'email', { type: 'email', autocomplete: 'email' }]].map(function (x) { var w = B.field.apply(null, x); w.input.value = D[x[1]] || ''; w.input.oninput = function () { D[x[1]] = w.input.value; }; return w; });
     add(f, el('h2', 'Your details'), F[0], add(sw, sl, sb), F[1], F[2], F[3], F[4]); main.append(f);
-    var c = el('label', null, 'check'), ci = el('input'), cs = el('span'), a = el('a', 'terms'); ci.type = 'checkbox'; a.href = 'terms.html'; a.target = '_blank'; a.rel = 'noopener'; add(cs, 'What I booked matches my photos, and I agree to the ', a); main.append(add(c, ci, cs));
+    if (every) { var rb = add(el('div', null, 'box win'), el('h2', 'How repeat mowing works')), ru = el('ul'); ['We mow ' + OFTEN[every][1] + ', in the same arrival time.', 'We email you 5 days before each visit with the day and price.', 'We charge your saved card 3 days before. ' + priceTag(p) + ' at today\'s price. If the price changes, that email tells you first.', 'Skip a visit or stop for good from your link. There\'s no fee.', 'Your usual tradie gets asked first.'].forEach(function (x) { ru.append(el('li', x)); }); main.append(add(rb, ru)); }
+    var c = el('label', null, 'check'), ci = el('input'), cs = el('span'), a = el('a', 'terms'); ci.type = 'checkbox'; a.href = 'terms.html'; a.target = '_blank'; a.rel = 'noopener'; add(cs, 'What I booked matches my photos, ' + (every ? 'JobUte can save my card and charge it before each visit until I stop, ' : '') + 'and I agree to the ', a); main.append(add(c, ci, cs));
     main.append(el('p', 'You pay now. If nobody can take your job, you choose a new time or get a full refund. Free to cancel until 24 hours before. Your tradie is paid 48 hours after the job is done, so you have time to tell us about a problem.', 'fine'));
     main.append(B.button('Pay ' + priceTag(p), async function () {
       if (!S.suburb) throw new Error('Choose your suburb.'); if (!ci.checked) throw new Error('Tick the box to agree.');
-      var r = await call('book', Object.assign({ service: S.service, size: S.size, postcode: S.postcode, suburb: S.suburb, day: S.day, slot: S.slot, price: p.cents, safe: true, terms: true, photos: S.photos.map(function (x) { return x.id; }) }, D)); next(r);
+      var r = await call('book', Object.assign({ service: S.service, size: S.size, postcode: S.postcode, suburb: S.suburb, day: S.day, slot: S.slot, price: p.cents, safe: true, terms: true, every: every, again: S.again, photos: S.photos.map(function (x) { return x.id; }) }, D)); next(r);
     })); back();
   }
   function next(r) { if (r.url) location.href = r.url; else if (r.practice) { history.replaceState(null, '', '#p=' + r.b); practice(r); } else location.hash = 'b=' + r.b; }
@@ -105,27 +114,47 @@ main.append(picker(S.days, S)); main.append(B.button('Next: your details', async
   }
   async function resume(t) { show('Finish paying', 'Your booking is saved but not paid yet.'); main.append(B.button('Pay now', async function () { next(await call('pay', { b: t })); })); var a = el('a', 'Start a new booking'); a.href = 'book.html'; add(main, add(el('p'), a)); }
   async function booking(t, d) {
-    d = d || await call('booking', { b: t }); var T = {
+    var mine = location.hash; d = d || await call('booking', { b: t }); if (mine !== location.hash) return; var T = {
       booked: ["You're booked in", 'Booking ' + d.ref + ". We're finding your tradie. You'll hear from us by " + d.answerBy + '.'], unfilled: ["We couldn't find a tradie yet", 'Nobody could take your job at that time. Sorry about that. Pick a new time, or get all your money back.'],
       taken: ['Your tradie is set', 'Booking ' + d.ref + '. ' + (d.tradie && d.tradie.business) + ' is doing your job.'], done: ['Job done', "If anything's wrong, tell us by " + d.reportBy + ". Your tradie isn't paid until then."], complete: ['All finished', 'Booking ' + d.ref + '. Your tradie has been paid.'],
       cancelled: ['Booking cancelled', "We've refunded the full " + money(d.price) + '.'], refunded: ['Booking refunded', "We've refunded the full " + money(d.price) + '.'], refunding: ['Refund on its way', "We're sending back the full " + money(d.price) + '.'] }[d.status]; if (!T) return resume(t);
     if (d.status === 'done' && d.problem && !d.problemFixed) T[1] = "We're holding your tradie's payment while we sort this out."; show(T[0], T[1]);
     if (d.status === 'unfilled') {
-      var P = {}, m = el('div', null, 'box'); main.append(m, B.sure('Get a full refund', 'Cancel this booking and get ' + money(d.price) + ' back?', 'Yes, refund me', async function () { booking(t, await call('cancel', { b: t })); })); m.append(el('h2', 'Pick a new time'), B.button('Show times', async function () { var days = (await call('days')).days; m.replaceWith(picker(days, P), B.button('Book this time', async function () { if (!P.day || !P.slot) throw new Error('Choose a day and an arrival time.'); booking(t, await call('newtime', { b: t, day: P.day, slot: P.slot })); })); }), el('p', "If we don't hear from you in 48 hours, we'll refund you in full.", 'fine'));
+      var P = {}, m = el('div', null, 'box'); main.append(m, add(el('div', null, 'gap'), B.sure('Get a full refund', 'Cancel this booking and get ' + money(d.price) + ' back?', 'Yes, refund me', async function () { booking(t, await call('cancel', { b: t })); }))); m.append(el('h2', 'Pick a new time'), B.button('Show times', async function () { var days = (await call('days')).days; m.replaceWith(picker(days, P), B.button('Book this time', async function () { if (!P.day || !P.slot) throw new Error('Choose a day and an arrival time.'); booking(t, await call('newtime', { b: t, day: P.day, slot: P.slot })); })); }), el('p', "If we don't hear from you in 48 hours, we'll refund you in full.", 'fine'));
     }
-    if (d.tradie) main.append(add(el('div', null, 'box win'), el('h2', d.tradie.business), B.facts({ Name: d.tradie.name, Mobile: d.tradie.mobile }), B.badges(d.tradie.badges)));
+    if (d.tradie) main.append(add(el('div', null, 'box win'), el('h2', d.tradie.business), B.facts({ Name: d.tradie.name, Mobile: d.tradie.mobile }), B.rating(d.tradie.stars), B.badges(d.tradie.badges)));
+    if (d.after.length) main.append(add(el('div', null, 'box'), el('h2', 'Photos of the finished job'), B.pics(d.after, 'Finished job')));
+    if (d.canRate) main.append(rate(t, d)); if (d.review) main.append(add(el('div', null, 'box'), el('h2', 'Your rating'), B.stars(d.review.stars), d.review.words && el('p', d.review.words, 'pre')));
+    if (d.tradie && d.tradie.says.length && d.status === 'taken') { var sy = add(el('div', null, 'box'), el('h2', 'What customers said')); d.tradie.says.forEach(function (x) { add(sy, add(el('p', null, 'say'), B.stars(x.stars), ' ' + x.words, el('small', x.name + ', ' + x.suburb + ', ' + B.date(x.on)))); }); main.append(sy); }
     main.append(add(el('div', null, 'box' + (d.status === 'booked' ? ' win' : '')), el('h2', d.serviceName + ', ' + d.size), B.facts({ When: d.when, Where: d.address + ', ' + d.suburb + ' ' + d.postcode, Notes: d.notes, Paid: money(d.price) + (d.practice ? ' (practice, no real money)' : '') })));
     if (d.status === 'booked') main.append(add(el('div', null, 'box'), el('h2', 'What happens next'), el('p', "A tradie near you takes the job and we'll email you their name. If nobody can take it, you choose a new time or get a full refund."), el('p', "Keep this page's link. You can use it to see or cancel your booking.", 'fine')));
     if (d.status === 'taken') main.append(add(el('div', null, 'box'), el('h2', 'What happens next'), el('p', "Your tradie comes at the time you chose. When they mark the job done, you have 48 hours to tell us if anything's wrong. Then they get paid.")));
+    if (d.plan) { var pl = el('a', d.plan.active ? 'Skip, stop or see visits' : 'See your visits', 'btn ghost'); pl.href = '#r=' + d.plan.r; main.append(add(el('div', null, 'box'), el('h2', d.plan.active ? 'Repeats ' + d.plan.every : 'Repeat mowing stopped'), d.plan.active && el('p', 'Next visit: ' + d.plan.next + '.'), pl)); }
     if (d.problem) main.append(add(el('div', null, 'box warn'), el('h2', d.problemFixed ? 'Problem sorted' : "We've got your message"), el('p', d.problem, 'pre')));
     if (d.canCancel && d.status !== 'unfilled') main.append(B.sure('Cancel booking', 'Cancel this booking and get ' + money(d.price) + ' back?', 'Yes, cancel it', async function () { booking(t, await call('cancel', { b: t })); }));
+    if (d.canAgain && ['done', 'complete', 'cancelled', 'refunded'].indexOf(d.status) >= 0) main.append(B.button('Book again', function () { return again(t); }, 'btn'));
     if (d.canReport) { var w = el('div'), o = B.button('Report a problem', async function () { var i = B.field('What went wrong?', 'text', { rows: 4, maxlength: 1000 }); w.replaceChildren(add(el('div', null, 'box'), i, B.button('Send', async function () { booking(t, await call('problem', { b: t, text: i.input.value })); }))); i.input.focus(); }, 'btn ghost'); main.append(add(w, o)); }
+  }
+  function rate(t, d) {
+    var n = 0, w = add(el('div', null, 'box'), el('h2', 'How did ' + d.tradie.business + ' go?')), r = el('div', null, 'rate'), all = [], f = B.field('Anything to add? (optional)', 'words', { rows: 3, maxlength: 600 }); r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Stars');
+    [1, 2, 3, 4, 5].forEach(function (x) { var b = el('button', '\u2606'); b.type = 'button'; b.setAttribute('aria-label', x + (x > 1 ? ' stars' : ' star')); b.setAttribute('aria-pressed', 'false'); b.onclick = function () { n = x; w.querySelector('.msg').textContent = ''; all.forEach(function (y, i) { y.textContent = i < x ? '\u2605' : '\u2606'; y.setAttribute('aria-pressed', i === x - 1); }); }; all.push(b); r.append(b); });
+    return add(w, r, f, B.button('Send rating', async function () { if (!n) throw new Error('Choose 1 to 5 stars.'); booking(t, await call('rate', { b: t, stars: n, words: f.input.value })); }), el('p', 'Other customers see your stars, comment, first name and suburb. You can\'t change it later.', 'fine'));
+  }
+  async function repeat(t, d) {
+    d = d || await call('repeat', { r: t }); show(d.active ? 'Your repeat mowing' : 'Your repeat mowing has stopped', d.active ? 'Mowing ' + d.every + '.' : "We won't charge your card for any more visits.");
+    if (d.active) {
+      main.append(add(el('div', null, 'box win'), el('h2', 'Next visit'), B.facts({ When: d.next + ', ' + d.slot, Where: d.address, Size: d.size[0].toUpperCase() + d.size.slice(1), Price: money(d.price) + ' at today\'s price' }), el('p', "We'll charge your card on " + d.payDay + '. Skip before then and you pay nothing.'),
+        B.sure('Skip this visit', 'Skip ' + d.next + '? Your next visit would be ' + d.after + '.', 'Yes, skip it', async function () { repeat(t, await call('skip1', { r: t, day: d.day })); })));
+      main.append(add(el('div', null, 'gap'), B.sure('Stop repeat mowing', 'Stop all future visits? You can book again any time.', 'Yes, stop it', async function () { repeat(t, await call('stop', { r: t })); })));
+    } else if (d.why !== 'Stopped by the customer' && d.why) main.append(add(el('div', null, 'box warn'), el('p', d.why + '.')));
+    if (d.visits.length) { var w = add(el('div', null, 'box'), el('h2', 'Your visits')), T = { unpaid: 'Not paid yet', booked: 'Paid, finding a tradie', unfilled: 'Needs a new time', taken: 'Tradie booked', done: 'Done', complete: 'Done', refunding: 'Refund on its way', cancelled: 'Cancelled, refunded', refunded: 'Refunded' }; d.visits.forEach(function (v) { var a = el('a', v.when); a.href = '#' + (v.status === 'unpaid' ? 'p=' : 'b=') + v.b; add(w, add(el('div', null, 'visit'), a, el('span', T[v.status] + ', ' + money(v.price)))); }); main.append(w); }
+    if (!d.active) { var last = d.visits.find(function (v) { return v.status !== 'unpaid'; }); if (last) main.append(B.button('Book again', function () { return again(last.b); })); }
   }
   async function route() {
     hash = new URLSearchParams(location.hash.slice(1)); var v;
     if ((v = hash.get('k'))) { K = v; try { sessionStorage.setItem('bookKey', v); } catch (e) {} history.replaceState(null, '', location.pathname); }
     try {
-      if ((v = hash.get('b'))) return await booking(v); if ((v = hash.get('p'))) { var r = await call('pay', { b: v }); return r.done ? location.hash = 'b=' + r.b : r.practice ? practice(r) : resume(v); }
+      if ((v = hash.get('b'))) return await booking(v); if ((v = hash.get('r'))) return await repeat(v); if ((v = hash.get('a'))) return await again(v); if ((v = hash.get('p'))) { var r = await call('pay', { b: v }); return r.done ? location.hash = 'b=' + r.b : r.practice ? practice(r) : resume(v); }
       if (!info) { info = await call('start'); } postcode();
     } catch (e) { show(e.status === 403 ? 'Coming soon' : "We couldn't open this", e.message); if (e.status === 403) { var a = el('a', 'Post a job free', 'btn'); a.href = 'post-job.html'; main.append(a); } }
   }
