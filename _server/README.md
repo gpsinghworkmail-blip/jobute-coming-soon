@@ -17,7 +17,13 @@ Fee states: `pending` (charge started, no clear answer yet), `due` (card decline
 ## Book now (test only)
 
 - `book/` is the function `book-test`. It uses its own database schema, `booktest`, and a private photo bucket of the same name. The job board's tables are never touched.
-- `book.html`, `book.js`, `book-admin.html`, `book-admin.js`, `book-api.js` and `book.css` are its pages. Merging them to main makes them public, so wait for GS's go.
+- Database: run `book/schema.sql`, then `book/stage2.sql`, with `search_path` set to the schema.
+- Status of a booking: unpaid, booked (finding a tradie), unfilled (nobody took it), taken, done (48 hours running), paying, complete, refunding, cancelled, refunded.
+- `can_take()` in the database is the only rule for who can be offered or accept a job: approved, confirmed email, payouts ready, right job and area, current ABN and ID checks, and at least $5 million insurance that is still current on the job day. StillForm's own ABN is refused.
+- Time-based steps (4 hours with no taker, 48-hour payout, refund if the customer doesn't choose) run in `sweep()`. In the test copy it runs when someone opens a page. Before launch, something must call the `tick` action every few minutes.
+- Money: the customer pays JobUte's Stripe account, then a transfer sends the price less the fee to the tradie's own connected Stripe account. Key: `BOOK_STRIPE_TEST_KEY`, or `STRIPE_TEST_KEY` if that isn't set. Without Connect switched on, tradie payments are practice ones.
+- Remove before launch: `skip` and `pretend` in `core.js` and the "For testing" boxes in `book-admin.js`.
+- `book.html`, `book.js`, `book-tradie.html`, `book-tradie.js`, `book-admin.html`, `book-admin.js`, `book-api.js` and `book.css` are its pages. Merging them to main makes them public, so wait for GS's go.
 - Without the private code from `settings.code`, every booking step answers "Book now isn't open yet".
 - Customer and tradie emails go to the `outbox` table and are never sent. The only email sent is the admin sign-in link, to JobUte's own address.
 - Payments are practice ones until `STRIPE_TEST_KEY` is saved, then Stripe's test card page. A live key is ignored.

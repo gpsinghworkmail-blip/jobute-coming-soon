@@ -16,3 +16,6 @@
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}.stats .box{margin:0;padding:16px}.stats b{display:block;font-size:24px}
 .priceline{display:grid;grid-template-columns:80px 1fr auto;gap:10px;align-items:center;margin-bottom:10px}
 @media(max-width:600px){.cols{grid-template-columns:1fr}.stats{grid-template-columns:1fr}a.btn{text-align:center}}
+
+.badges .badge{margin:0 6px 6px 0}.todo{list-style:none;padding:0;margin:0 0 12px}.todo li{padding:3px 0}.testing{border:1px dashed var(--line);border-radius:8px;padding:10px 14px;margin-top:14px;font-size:14px}.box.testing{padding:20px;margin-top:0}.checking{border-top:1px solid #e3e7df;padding:14px 0}.check small{color:var(--muted)}ol{padding-left:22px}
+.win .badge{background:#fff}
