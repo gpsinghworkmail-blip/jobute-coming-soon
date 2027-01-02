@@ -20,7 +20,9 @@ export const abnOk = (v) => /^\d{11}$/.test(v) && [...v].reduce((t, x, i) => t +
 const abnFrom = (v) => { const s = String(v ?? "").replace(/\s/g, ""); if (!abnOk(s)) throw new Bad("Check the ABN. It has 11 digits."); if (s === OURS) throw new Bad("StillForm Projects can't take Book now jobs."); return s; };
 const several = (v, ok, name) => { const s = [...new Set(Array.isArray(v) ? v : [])]; if (!s.length || s.some((x) => !ok.includes(x))) throw new Bad(`Choose at least one ${name}.`); return s; };
 const clock = (d) => new Date(d).toLocaleString("en-AU", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "Australia/Sydney" });
-export const feeOf = (cents) => Math.min(Math.round(cents / 10), 65000); // 10%, never more than $650
+// 10% of the price, never more than $650, plus GST on that: 11%, never more than $715. Bookings store the fee with its GST.
+export const feeOf = (cents) => Math.round(Math.min(Math.round(cents / 10), 65000) * 1.1);
+export const gstOf = (fee) => Math.round(fee / 11);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 const when = (b) => `${new Date(b.day + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}, ${SLOTS[b.slot]}`;
 
@@ -78,7 +80,7 @@ export function makeBook({ sql, env, http = fetch, store, live = false }) {
     const list = await sql`select ${TRADIE} from tradies where can_take(id,${b.id}) and id is distinct from ${skip}`;
     for (const t of list) {
       await sql`insert into offers(booking_id,tradie_id) values(${b.id},${t.id}) on conflict(booking_id,tradie_id) do update set sent_at=now()`;
-      if (t.emails) await outbox(b, t.email, `${SERVICES[b.service]} in ${b.suburb}: you earn ${money(earns(b))}`, [`Hi ${t.name},`, `${SERVICES[b.service]}, ${b.size}, in ${b.suburb} ${b.postcode}. ${when(b)}.`, `Price ${money(b.price)}. JobUte's 10% fee ${money(b.fee)}. You earn ${money(earns(b))}.`, b.first_tradie === t.id ? `You've worked for this customer before, so you get first go until ${clock(b.first_until)}. After that it's first to accept.` : `First to accept gets it. Open until ${clock(b.offer_until)}.`, `See the photos and accept: ${tpage(t)}`, `Stop these emails: ${tpage(t)}&stop=1`]);
+      if (t.emails) await outbox(b, t.email, `${SERVICES[b.service]} in ${b.suburb}: you earn ${money(earns(b))}`, [`Hi ${t.name},`, `${SERVICES[b.service]}, ${b.size}, in ${b.suburb} ${b.postcode}. ${when(b)}.`, `Price ${money(b.price)}. JobUte's fee ${money(b.fee)} (10% plus GST). You earn ${money(earns(b))}.`, b.first_tradie === t.id ? `You've worked for this customer before, so you get first go until ${clock(b.first_until)}. After that it's first to accept.` : `First to accept gets it. Open until ${clock(b.offer_until)}.`, `See the photos and accept: ${tpage(t)}`, `Stop these emails: ${tpage(t)}&stop=1`]);
     }
     return list.length;
   }
@@ -128,7 +130,8 @@ export function makeBook({ sql, env, http = fetch, store, live = false }) {
       } catch (e) { console.error(e.message); if (e.sure) await sql`update bookings set status='done',pay_tries=pay_tries+1,pay_error=${e.message} where id=${x.id} and status='paying'`; return; } // No clear answer: stay on "paying" and ask again with the same key, so nobody is paid twice.
     }
     const [y] = await sql`update bookings set status='complete',paid_out_at=now(),payout_kind=${kind},transfer_id=${transfer},pay_error=null where id=${x.id} and status='paying' returning ${BOOKING}`; if (!y) return;
-    await outbox(y, t.email, `${money(earns(y))} is on its way for ${y.ref}`, [`Hi ${t.name},`, `${money(y.price)} less JobUte's 10% fee of ${money(y.fee)} is ${money(earns(y))}. Stripe sends it to your bank.`]);
+    await outbox(y, t.email, `${money(earns(y))} is on its way for ${y.ref}`, [`Hi ${t.name},`, `${money(y.price)} less JobUte's fee of ${money(y.fee)} (10% plus GST) is ${money(earns(y))}. Stripe sends it to your bank.`,
+      `Tax invoice ${y.ref}, ${new Date(y.paid_out_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long", year: "numeric" })}. From StillForm Projects (JobUte), ABN 90 819 033 079. To ${t.business}. JobUte fee for ${SERVICES[y.service].toLowerCase()} in ${y.suburb}: ${money(y.fee)}, including ${money(gstOf(y.fee))} GST.`]);
   }
   // ---- Repeat mowing. 5 days before a visit we email. 3 days before, and at least a day after that email, we charge the saved card and find a tradie.
   async function visits() {
