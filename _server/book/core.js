@@ -332,7 +332,7 @@ export function makeBook({ sql, env, http = fetch, store, live = false }) {
       const t = await who(b.t); if (b.practice) { testOnly(); if (t.stripe_account) throw new Bad("Finish on Stripe's page instead."); await sql`update tradies set payouts='practice',payouts_ready=true where id=${t.id}`; return act.me(b); }
       if (live && !pay) throw new Bad("This isn't open yet. We'll email you when it is."); if (!pay) return { practice: true }; let acct = t.stripe_account;
       if (!acct) {
-        try { acct = (await pay.post("accounts", { country: "AU", email: t.email, controller: { losses: { payments: "application" }, fees: { payer: "application" }, stripe_dashboard: { type: "express" } }, capabilities: { transfers: { requested: true } }, business_profile: { product_description: t.services.map((s) => SERVICES[s]).join(", ") }, metadata: { tradie: t.id } }, "account-" + t.id)).id; }
+        try { acct = (await pay.post("v2/core/accounts", { contact_email: t.email, display_name: t.business, dashboard: "express", identity: { country: "au" }, defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } }, configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } }, metadata: { tradie: t.id } }, "account2-" + t.id)).id; }
         catch (e) { console.error(e.message); if (e.sure && !live) return { practice: true }; throw new Bad("Stripe didn't answer. Try again in a minute."); } // Test build: Connect isn't switched on yet
         await sql`update tradies set stripe_account=${acct},payouts='stripe',payouts_ready=false where id=${t.id}`;
       }

@@ -8,8 +8,8 @@ export function stripe(key, http) {
   async function call(method, path, body, idem) {
     let r, d;
     try {
-      const q = body && method === "GET" ? "?" + flat(body) : "";
-      r = await http("https://api.stripe.com/v1/" + path + q, { method, signal: AbortSignal.timeout(20000), headers: { Authorization: "Bearer " + key, "Stripe-Version": "2026-12-16.endive", ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}), ...(idem ? { "Idempotency-Key": idem } : {}) }, body: method === "POST" ? flat(body || {}).toString() : undefined });
+      const v2 = path.startsWith("v2/"), q = body && method === "GET" ? "?" + flat(body) : "";
+      r = await http("https://api.stripe.com/" + (v2 ? "" : "v1/") + path + q, { method, signal: AbortSignal.timeout(20000), headers: { Authorization: "Bearer " + key, "Stripe-Version": "2026-12-16.endive", ...(method === "POST" ? { "Content-Type": v2 ? "application/json" : "application/x-www-form-urlencoded" } : {}), ...(idem ? { "Idempotency-Key": idem } : {}) }, body: method === "POST" ? (v2 ? JSON.stringify(body || {}) : flat(body || {}).toString()) : undefined });
       d = await r.json();
     } catch { throw new StripeError("no answer from Stripe", { sure: false }); }
     if (!r.ok) { const e = d?.error || {}; throw new StripeError(`Stripe ${r.status} ${e.code || e.type || ""}`.trim(), { status: r.status, code: e.code, card: e.type === "card_error", sure: r.status < 500 && r.status !== 409 && r.status !== 429 }); }
