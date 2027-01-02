@@ -18,6 +18,8 @@
   function form(f, fn) { f.addEventListener('submit', async function (ev) { ev.preventDefault(); var b = f.querySelector('[type=submit]'), m = f.querySelector('.msg'); b.disabled = true; m.textContent = ''; try { await fn(new FormData(f)); } catch (e) { m.textContent = e.message; } b.disabled = false; }); }
   var P = hash.get('p') || undefined, NONE = "Your job is posted, but we don't have a matching tradie in your area yet. We're signing up more.";
 
+  // Book now sends bigger or unusual jobs here with the job type and suburb filled in.
+  if ($('#post')) ['trade', 'suburb'].forEach(function (k) { if (hash.get(k)) $('#' + k).value = hash.get(k); });
   if ($('#post')) form($('#post'), async function (d) { var b = Object.fromEntries(d); b.terms = d.has('terms'); b.preview = P; var r = await call('post', b); done('Check your email', 'We sent a link to ' + b.email + '. Open it to send your job to local tradies. Check your junk folder if it takes a few minutes.', r.link); });
   if ($('#join')) form($('#join'), async function (d) { var b = Object.fromEntries(d); b.trades = d.getAll('trades'); b.regions = d.getAll('regions'); b.agree = d.has('agree'); b.terms = d.has('terms'); b.sms = d.has('sms'); b.preview = P; var r = await call('join', b); done('Check your email', 'We sent a link to ' + b.email + '. Open it to start getting jobs.', r.link); });
 
