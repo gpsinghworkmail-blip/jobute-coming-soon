@@ -5,7 +5,7 @@ export const SERVICES = { mowing: "Lawn mowing", gutters: "Gutter cleaning", rub
 const SIZES = ["small", "medium", "large"], SLOTS = { "08": "8am to 11am", "11": "11am to 2pm", "14": "2pm to 5pm" };
 const KINDS = ["abn", "id", "insurance", "licence"], SAMPLE = { mowing: [6000, 9000, 13000], gutters: [15000, 19000, 24000], rubbish: [12000, 28000, 48000] };
 const EVERY = { week: "every week", fortnight: "every fortnight", month: "every month" };
-const TERMS = "book-test", UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TERMS = "2027-01-02", UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, DAY = /^\d{4}-\d{2}-\d{2}$/;
 class Bad extends Error { constructor(m, status = 400) { super(m); this.status = status; } }
 const txt = (v, max, name) => { const s = String(v ?? "").trim(); if (!s && name) throw new Bad(`Add your ${name}.`); if (s.length > max) throw new Bad(`${name ? "Your " + name : "That answer"} is too long.`); return s; };
 const id = (v) => { if (!UUID.test(String(v))) throw new Bad("That link isn't valid."); return String(v); };
@@ -24,12 +24,25 @@ export const feeOf = (cents) => Math.min(Math.round(cents / 10), 65000); // 10%,
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 const when = (b) => `${new Date(b.day + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}, ${SLOTS[b.slot]}`;
 
-export function makeBook({ sql, env, http = fetch, store }) {
+// `live` is the real thing: live Stripe key only, emails are sent, and no practice payments or testing tools.
+export function makeBook({ sql, env, http = fetch, store, live = false }) {
   const SITE = env("BOOK_SITE") || "https://jobute.com.au", ADMIN = env("NOTIFY_EMAIL") || "info@jobute.com.au";
-  const key = env("BOOK_STRIPE_TEST_KEY") || env("STRIPE_TEST_KEY") || "", pay = /^[sr]k_test_/.test(key) ? stripe(key, http) : null;
+  const key = (live ? env("BOOK_STRIPE_KEY") : env("BOOK_STRIPE_TEST_KEY") || env("STRIPE_TEST_KEY")) || "", pay = (live ? /^[sr]k_live_/ : /^[sr]k_test_/).test(key) ? stripe(key, http) : null;
   const outbox = (b, to, subject, lines) => sql`insert into outbox(booking_id,to_email,subject,body) values(${b.id},${to},${subject},${lines.join("\n\n")})`;
+  const isOpen = async () => !!pay && (await sql`select 1 from settings where is_open and exists(select 1 from prices where cents is not null and not sample)`).length > 0;
+  const testOnly = () => { if (live) throw new Bad("That's only in the test copy."); };
+  async function opened(b) { if (live && !(await isOpen())) throw new Bad("Book now isn't open yet. Join the waitlist and we'll tell you."); }
+  // Send waiting emails. Each row is claimed first, and Resend ignores a repeat with the same key, so nobody gets one twice.
+  async function send(most) {
+    const RESEND = live && env("RESEND_API_KEY"); if (!RESEND) return; const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    for (const m of await sql`update outbox set tried_at=now(),tries=tries+1 where id in(select id from outbox where sent_at is null and tries<6 and (tried_at is null or tried_at<now()-interval '4 minutes') order by id limit ${most} for update skip locked) returning id,to_email,subject,body`) {
+      const html = `<div style="font:16px/1.5 Arial,sans-serif;color:#333;max-width:560px">${m.body.split("\n\n").map((l) => `<p>${esc(l).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#3d7022">${u}</a>`)}</p>`).join("")}<p style="font-size:13px;color:#666">JobUte, Sydney NSW. One of the businesses run by StillForm Projects, ABN 90 819 033 079.</p></div>`;
+      const r = await http("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json", "Idempotency-Key": "book-" + m.id }, body: JSON.stringify({ from: env("MAIL_FROM") || "JobUte <jobs@jobute.com.au>", reply_to: env("REPLY_TO") || "info@jobute.com.au", to: [m.to_email], subject: m.subject.replace(/[\r\n]+/g, " "), html, text: m.body }) }).catch(() => null);
+      if (r?.ok) await sql`update outbox set sent_at=now() where id=${m.id}`; else console.error("email " + m.id + " " + (r?.status || "no answer"));
+    }
+  }
   async function gate(b) { // while closed: the test code, or someone who already has a booking or tradie link
-    const [s] = await sql`select is_open,code from settings`; if (s.is_open || b.k === s.code) return;
+    if (live) return; const [s] = await sql`select is_open,code from settings`; if (s.is_open || b.k === s.code) return;
     if (UUID.test(b.b) && (await sql`select 1 from bookings where token=${b.b}`).length) return; if (UUID.test(b.t) && (await sql`select 1 from tradies where token=${b.t}`).length) return; if (UUID.test(b.r) && (await sql`select 1 from plans where token=${b.r}`).length) return; throw new Bad("Book now isn't open yet.", 403);
   }
   const limit = async (rows, n) => { if (rows[0].n >= n) throw new Bad("That's a lot of tries. Wait an hour and try again.", 429); };
@@ -191,7 +204,7 @@ export function makeBook({ sql, env, http = fetch, store }) {
   }
 
   const act = {
-    async start(b) { await gate(b); const prices = await sql`select service,size,cents,sample from prices`; return { test: true, prices, slots: SLOTS, today: (await sql`select (now() at time zone 'Australia/Sydney')::date::text d`)[0].d }; },
+    async start(b) { await gate(b); const prices = await sql`select service,size,cents,sample from prices`; return { test: !live, open: !live || (await isOpen()), prices, slots: SLOTS, today: (await sql`select (now() at time zone 'Australia/Sydney')::date::text d`)[0].d }; },
     async area(b) { await gate(b); const pc = String(b.postcode ?? "").trim(); if (!/^\d{4}$/.test(pc)) throw new Bad("Enter your 4 digit postcode."); const [a] = await sql`select suburbs from areas where postcode=${pc} and active`; return { postcode: pc, suburbs: a ? a.suburbs : null }; },
     async wait(b, ip) { await gate(b); const pc = String(b.postcode ?? "").trim(); if (!/^\d{4}$/.test(pc)) throw new Bad("Enter your 4 digit postcode."); await sql`insert into waitlist(email,postcode) values(${mail(b.email)},${pc}) on conflict do nothing`; return { ok: true }; },
     async days(b) {
@@ -200,13 +213,13 @@ export function makeBook({ sql, env, http = fetch, store }) {
       const out = {}; for (const r of rows) (out[r.day] ||= []).push(r.slot); return { days: out };
     },
     async photo(b, ip) {
-      await gate(b); await limit(await sql`select count(*)::int n from photos where ip_hash=${ip} and created_at>now()-interval '1 hour'`, 40);
+      await gate(b); if (UUID.test(b.t)) await who(b.t); else await opened(b); await limit(await sql`select count(*)::int n from photos where ip_hash=${ip} and created_at>now()-interval '1 hour'`, 40);
       let bytes; try { bytes = Uint8Array.from(atob(String(b.data || "")), (c) => c.charCodeAt(0)); } catch { throw new Bad("That photo didn't work. Try another."); }
       if (bytes.length > 900000 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw new Bad("That photo didn't work. Try another.");
       const pid = crypto.randomUUID(); await store.put(pid + ".jpg", bytes, "image/jpeg"); await sql`insert into photos(id,ip_hash,kind) values(${pid},${ip},${UUID.test(b.t) ? "after" : "before"})`; return { id: pid };
     },
     async book(b, ip) {
-      await gate(b); if (b.website) throw new Bad("Something was missing. Try again.");
+      await gate(b); await opened(b); if (b.website) throw new Bad("Something was missing. Try again.");
       const service = one(b.service, Object.keys(SERVICES), "a job"), size = one(b.size, SIZES, "a size"), slot = one(b.slot, Object.keys(SLOTS), "a time"), date = day(b.day, "a day");
       if (b.safe !== true) throw new Bad("Answer the questions about the job first.");
       const [a] = await sql`select suburbs from areas where postcode=${String(b.postcode)} and active`; if (!a) throw new Bad("Book now isn't in your area yet."); one(b.suburb, a.suburbs, "your suburb");
@@ -229,13 +242,13 @@ export function makeBook({ sql, env, http = fetch, store }) {
     async pay(b) {
       let x = await settle(await find(b.b)); if (x.status !== "unpaid") return { b: x.token, done: true };
       const [late] = await sql`select 1 from bookings where id=${x.id} and starts_at<now()+interval '20 hours'`; if (late) throw new Bad("That time is too close now. Please book again.");
-      if (x.charging) throw new Bad("We're charging your saved card now. Check again in a few minutes."); const P = await plan(x.plan_id); if (!pay || P?.pay_kind === "practice") return { b: x.token, practice: true, price: x.price };
+      if (x.charging) throw new Bad("We're charging your saved card now. Check again in a few minutes."); const P = await plan(x.plan_id); if (live && !pay) throw new Bad("We can't take payments right now. Try again later."); if (!pay || P?.pay_kind === "practice") return { b: x.token, practice: true, price: x.price };
       if (P && !P.stripe_customer) { P.stripe_customer = (await pay.post("customers", { email: P.email, name: P.name, metadata: { plan: P.id } }, "customer-" + P.id)).id; await sql`update plans set stripe_customer=${P.stripe_customer} where id=${P.id}`; }
       if (x.stripe_session) { const s = await pay.get("checkout/sessions/" + x.stripe_session); if (s.status === "open") return { b: x.token, url: s.url }; }
       const s = await pay.post("checkout/sessions", { mode: "payment", ...(P ? { customer: P.stripe_customer, custom_text: { submit: { message: `Your card is saved. For each later visit, JobUte charges it 3 days before. We email you first, and you can skip or stop any time.` } } } : { customer_email: x.email }), allowed_payment_method_types: ["card"], line_items: [{ quantity: 1, price_data: { currency: "aud", unit_amount: x.price, product_data: { name: `${SERVICES[x.service]}, ${x.size}`, description: `${when(x)}, ${x.suburb}` } } }], payment_intent_data: { ...(P ? { setup_future_usage: "off_session" } : {}), transfer_group: x.ref, metadata: { booking: x.id } }, success_url: `${SITE}/book.html#b=${x.token}`, cancel_url: `${SITE}/book.html#p=${x.token}` }, `book-${x.id}-${x.stripe_session || "first"}`);
       await sql`update bookings set stripe_session=${s.id} where id=${x.id}`; return { b: x.token, url: s.url };
     },
-    async practice(b) { const x = await find(b.b); if (pay && (await plan(x.plan_id))?.pay_kind !== "practice") throw new Bad("Pay on Stripe's page instead."); if (b.declined) throw new Bad("Your card was declined. Nothing was paid. Try another card."); return view(await paid(x, "practice", null)); },
+    async practice(b) { testOnly(); const x = await find(b.b); if (pay && (await plan(x.plan_id))?.pay_kind !== "practice") throw new Bad("Pay on Stripe's page instead."); if (b.declined) throw new Bad("Your card was declined. Nothing was paid. Try another card."); return view(await paid(x, "practice", null)); },
     async booking(b) { await sweep(); return view(await settle(await find(b.b))); },
     async cancel(b) { const x = await find(b.b); if (!canCancel(x)) throw new Bad("This booking can't be cancelled here. Email info@jobute.com.au."); return view(await refund(x, "cancelled", x.status === "unfilled" ? "Nobody took it, customer chose a refund" : "Customer cancelled", ["booked", "unfilled", "taken"])); },
     async newtime(b) {
@@ -275,7 +288,7 @@ export function makeBook({ sql, env, http = fetch, store }) {
         const [r] = await q`insert into tradies(business,name,mobile,email,services,areas,abn,licence,insurer,cover,insured_to,terms,ip_hash) values(${t.business},${t.name},${t.mobile},${t.email},${t.services},${t.areas},${t.abn},${t.licence},${ins.insurer},${ins.cover},${ins.expires},${TERMS},${ip}) on conflict(lower(email)) do nothing returning id,token,name,email`; if (!r) return null;
         if (!(await q`update papers set tradie_id=${r.id} where id=${pid} and tradie_id is null returning id`).length) throw new Bad("Add your insurance certificate again."); return r;
       });
-      if (x) { await note(x.email, "Confirm your email to get Book now jobs", [`Hi ${x.name},`, "Thanks for joining Book now. Two things left for you: confirm your email, and set up how you get paid.", `Do both here: ${tpage(x)}`, "We'll check your ABN and insurance and let you know."]); await note(ADMIN, `New Book now tradie: ${t.business}`, [`${t.name}, ${t.mobile}. ${t.services.map((s) => SERVICES[s]).join(", ")}. Check their papers in admin: ${SITE}/book-admin.html`]); }
+      if (x) { await note(x.email, "Confirm your email to get Book now jobs", [`Hi ${x.name},`, ...(live && !pay ? ["Thanks for joining Book now. Open this link to confirm your email:", tpage(x), "Book now opens soon. We'll email you when it's time to set up how you get paid."] : ["Thanks for joining Book now. Two things left for you: confirm your email, and set up how you get paid.", `Do both here: ${tpage(x)}`]), "We'll check your ABN and insurance and let you know."]); await note(ADMIN, `New Book now tradie: ${t.business}`, [`${t.name}, ${t.mobile}. ${t.services.map((s) => SERVICES[s]).join(", ")}. Check their papers in admin: ${SITE}/book-admin.html`]); }
       else { const [o] = await sql`select name,email,token from tradies where lower(email)=lower(${t.email})`; await note(o.email, "Your Book now link", [`Hi ${o.name},`, "You've already joined with this email. Nothing was changed.", `Your page: ${tpage(o)}`]); }
       return { ok: true }; // Same answer either way, so nobody can find out who has joined.
     },
@@ -285,7 +298,7 @@ export function makeBook({ sql, env, http = fetch, store }) {
       t = await who(b.t);
       const open = t.approved ? await sql`select ${BOOKING} from bookings where status='booked' and offer_until>now() and can_take(${t.id},id) order by starts_at` : [], mine = await sql`select ${BOOKING} from bookings where tradie_id=${t.id} order by starts_at desc limit 50`;
       const card = (x) => ({ id: x.id, ref: x.ref, serviceName: SERVICES[x.service], service: x.service, size: x.size, suburb: x.suburb, postcode: x.postcode, when: when(x), price: x.price, fee: x.fee, earns: earns(x) });
-      return { business: t.business, name: t.name, approved: t.approved, emails: t.emails, sample: t.sample, services: t.services.map((s) => SERVICES[s]), areas: t.areas, payouts: t.payouts, payoutsReady: t.payouts_ready, cover: COVER,
+      return { business: t.business, name: t.name, approved: t.approved, emails: t.emails, sample: t.sample, services: t.services.map((s) => SERVICES[s]), areas: t.areas, payouts: t.payouts, payoutsReady: t.payouts_ready, payoutsOpen: !live || !!pay, cover: COVER,
         checks: (await CHECKS(t.id)).map((c) => ({ kind: c.kind, on: c.checked_on, expires: c.expires_on, current: c.current })), stars: await stars(t.id), insurance: { insurer: t.insurer, cover: t.cover, expires: t.insured_to },
         open: await Promise.all(open.map(async (x) => ({ ...card(x), until: clock(x.offer_until), first: x.first_tradie === t.id ? clock(x.first_until) : null, photos: await pics(x, "before") }))),
         mine: await Promise.all(mine.map(async (x) => ({ ...card(x), status: x.status, held: held(x), payAfter: x.pay_after && clock(x.pay_after), started: new Date(x.starts_at) <= new Date(), ...(x.status === "taken" ? { address: x.address, notes: x.notes, customer: x.name, mobile: x.mobile, photos: await pics(x, "before") } : {}), after: finished(x) ? await pics(x, "after") : [], review: (await sql`select stars,words from reviews where booking_id=${x.id} and hidden_why is null`)[0] || null }))) };
@@ -313,18 +326,18 @@ export function makeBook({ sql, env, http = fetch, store }) {
       await finish(sql`id=${i} and tradie_id=${t.id}`); return act.me(b);
     },
     async payouts(b) {
-      const t = await who(b.t); if (b.practice) { if (t.stripe_account) throw new Bad("Finish on Stripe's page instead."); await sql`update tradies set payouts='practice',payouts_ready=true where id=${t.id}`; return act.me(b); }
-      if (!pay) return { practice: true }; let acct = t.stripe_account;
+      const t = await who(b.t); if (b.practice) { testOnly(); if (t.stripe_account) throw new Bad("Finish on Stripe's page instead."); await sql`update tradies set payouts='practice',payouts_ready=true where id=${t.id}`; return act.me(b); }
+      if (live && !pay) throw new Bad("This isn't open yet. We'll email you when it is."); if (!pay) return { practice: true }; let acct = t.stripe_account;
       if (!acct) {
         try { acct = (await pay.post("accounts", { country: "AU", email: t.email, controller: { losses: { payments: "application" }, fees: { payer: "application" }, stripe_dashboard: { type: "express" } }, capabilities: { transfers: { requested: true } }, business_profile: { product_description: t.services.map((s) => SERVICES[s]).join(", ") }, metadata: { tradie: t.id } }, "account-" + t.id)).id; }
-        catch (e) { console.error(e.message); if (e.sure) return { practice: true }; throw new Bad("Stripe didn't answer. Try again in a minute."); } // Test build: Connect isn't switched on yet
+        catch (e) { console.error(e.message); if (e.sure && !live) return { practice: true }; throw new Bad("Stripe didn't answer. Try again in a minute."); } // Test build: Connect isn't switched on yet
         await sql`update tradies set stripe_account=${acct},payouts='stripe',payouts_ready=false where id=${t.id}`;
       }
       return { url: (await pay.post("account_links", { account: acct, type: "account_onboarding", refresh_url: tpage(t) + "&again=1", return_url: tpage(t) })).url };
     },
     async insure(b) { const t = await who(b.t), i = insurance(b), pid = id(b.paper); if (!(await sql`update papers set tradie_id=${t.id} where id=${pid} and tradie_id is null returning id`).length) throw new Bad("Add your certificate again."); await sql`update tradies set insurer=${i.insurer},cover=${i.cover},insured_to=${i.expires} where id=${t.id}`; await note(ADMIN, `New insurance from ${t.business}`, [`Check it in admin: ${SITE}/book-admin.html`]); return act.me(b); },
     async emails(b) { const t = await who(b.t); await sql`update tradies set emails=${b.on === true} where id=${t.id}`; return act.me(b); },
-    async tick(b) { await gate(b); await sweep(true); return { ok: true }; },
+    async tick(b) { await gate(b); await sweep(true); if (live && pay) for (const t of await sql`update tradies set nudged_at=now() where nudged_at is null and not payouts_ready and stripe_account is null and confirmed_at is not null returning ${TRADIE}`) await note(t.email, "Set up how you get paid", [`Hi ${t.name},`, "You can now set up your payments for Book now. Stripe, our payment company, checks your ID and takes your bank details. JobUte doesn't see them.", `Do it here: ${tpage(t)}`, "You need this before you can take jobs."]); await send(30); return { ok: true }; },
 
     // ---- Admin. Every action below needs a signed-in session.
     async login(b) {
@@ -344,10 +357,15 @@ export function makeBook({ sql, env, http = fetch, store }) {
       await sweep(true);
       const bookings = await sql`select ${BOOKING}, (select count(*)::int from photos p where p.booking_id=bookings.id or (p.booking_id=bookings.photos_from and p.kind='before')) photos, (select every from plans p where p.id=bookings.plan_id) every, (select business from tradies t where t.id=bookings.tradie_id) tradie, (select count(*)::int from offers o where o.booking_id=bookings.id) sent from bookings order by created_at desc limit 200`;
       const [fees] = await sql`select coalesce(sum(fee) filter(where status='complete'),0)::int earned, coalesce(sum(fee) filter(where status in('booked','unfilled','taken','done','paying')),0)::int booked, coalesce(sum(price) filter(where status in('cancelled','refunded')),0)::int refunded, coalesce(sum(price-fee) filter(where status='complete'),0)::int tradies, count(*) filter(where status='complete')::int jobs from bookings`;
-      return { stripe: !!pay, bookings: bookings.map(({ token, stripe_session, stripe_payment, ...x }) => ({ ...x, when: when(x), serviceName: SERVICES[x.service], answerBy: x.offer_until && clock(x.offer_until), payAfter: x.pay_after && clock(x.pay_after), started: new Date(x.starts_at) <= new Date() })), fees, prices: await sql`select service,size,cents,sample from prices`, waitlist: await sql`select email,postcode,created_at from waitlist order by id desc limit 200`, outbox: await sql`select to_email,subject,body,created_at from outbox order by id desc limit 50`,
+      return { stripe: !!pay, live, open: await isOpen(), bookings: bookings.map(({ token, stripe_session, stripe_payment, ...x }) => ({ ...x, when: when(x), serviceName: SERVICES[x.service], answerBy: x.offer_until && clock(x.offer_until), payAfter: x.pay_after && clock(x.pay_after), started: new Date(x.starts_at) <= new Date() })), fees, prices: await sql`select service,size,cents,sample from prices`, waitlist: await sql`select email,postcode,created_at from waitlist order by id desc limit 200`, outbox: await sql`select to_email,subject,body,created_at ${live ? sql`,sent_at` : sql``} from outbox order by id desc limit 50`,
         tradies: await Promise.all((await sql`select ${TRADIE} from tradies order by created_at desc limit 200`).map(async ({ token, stripe_account, ...t }) => ({ ...t, link: t.sample ? "book-tradie.html#t=" + token : null, checks: await CHECKS(t.id), stars: await stars(t.id), papers: await sql`select id,created_at from papers where tradie_id=${t.id} order by created_at desc` }))), cover: COVER,
         plans: (await sql`select ${PLAN} from plans where status<>'pending' order by status,next_day limit 200`).map(({ token, stripe_customer, ...p }) => ({ ...p, next: long(p.next_day), everyText: EVERY[p.every], slotText: SLOTS[p.slot] })),
         reviews: await sql`select r.booking_id,r.stars,r.words,r.name,r.suburb,r.hidden_why,r.created_at,t.business,b.ref from reviews r join tradies t on t.id=r.tradie_id join bookings b on b.id=r.booking_id order by r.created_at desc limit 200` };
+    },
+    async open(b) {
+      await admin(b); if (!b.on) await sql`update settings set is_open=false`;
+      else { if (!pay) throw new Bad("Connect JobUte's Stripe account first."); if (!(await sql`select 1 from prices where cents is not null and not sample`).length) throw new Bad("Set at least one price first."); await sql`update settings set is_open=true`; }
+      return act.all(b);
     },
     async stopplan(b) { await admin(b); const p = await plan(id(b.id)); if (p) await stopPlan(p, "Stopped by JobUte"); return act.all(b); },
     async hide(b) { await admin(b); await sql`update reviews set hidden_why=${b.show ? null : txt(b.why, 300, "reason")} where booking_id=${id(b.id)}`; return act.all(b); },
@@ -357,20 +375,20 @@ export function makeBook({ sql, env, http = fetch, store }) {
       await admin(b); const cents = b.dollars === "" || b.dollars == null ? null : Math.round(Number(b.dollars) * 100); if (cents !== null && !(cents >= 1000 && cents <= 500000)) throw new Bad("Enter a price from $10 to $5,000, or leave it empty for PRICE TBC.");
       await sql`update prices set cents=${cents},sample=false,updated_at=now() where service=${one(b.service, Object.keys(SERVICES), "a job")} and size=${one(b.size, SIZES, "a size")}`; return act.all(b);
     },
-    async samples(b) { await admin(b); if (b.on) { for (const [s, list] of Object.entries(SAMPLE)) for (const [i, c] of list.entries()) await sql`update prices set cents=${c},sample=true,updated_at=now() where service=${s} and size=${SIZES[i]} and cents is null`; } else await sql`update prices set cents=null,sample=false,updated_at=now() where sample`; return act.all(b); },
+    async samples(b) { testOnly(); await admin(b); if (b.on) { for (const [s, list] of Object.entries(SAMPLE)) for (const [i, c] of list.entries()) await sql`update prices set cents=${c},sample=true,updated_at=now() where service=${s} and size=${SIZES[i]} and cents is null`; } else await sql`update prices set cents=null,sample=false,updated_at=now() where sample`; return act.all(b); },
     async refund(b) { await admin(b); const [x] = await sql`select ${BOOKING} from bookings where id=${id(b.id)}`; if (!x) throw new Bad("That booking isn't there."); await refund(x, "refunded", "Refunded by JobUte"); return act.all(b); },
     async fixed(b) { await admin(b); await sql`update bookings set problem_fixed_at=now(),problem_note=${txt(b.note, 500, "note on what you did")} where id=${id(b.id)} and problem is not null`; return act.all(b); }, // the next sweep pays the tradie if 48 hours have passed
     async finished(b) { await admin(b); await finish(sql`id=${id(b.id)}`); return act.all(b); },
     // Test build only: jump the clock for one booking.
     async skip(b) {
-      await admin(b); const i = id(b.id), to = one(b.to, ["answer", "day", "pay", "choose", "visit", "usual"], "a step");
+      testOnly(); await admin(b); const i = id(b.id), to = one(b.to, ["answer", "day", "pay", "choose", "visit", "usual"], "a step");
       if (to === "visit") { const [p] = await sql`select ${PLAN} from plans where id=${i} and status='active'`; if (p) { await sql`update plans set next_day=today()+5,reminded_day=null where id=${i}`; await visits(); await sql`update plans set next_day=today()+3,reminded_day=today()+3,reminded_at=now()-interval '2 days' where id=${i} and reminded_day=next_day`; } return act.all(b); }
       if (to === "usual") await sql`update bookings set first_until=now() where id=${i} and status='booked'`; if (to === "answer") await sql`update bookings set offer_until=now() where id=${i} and status='booked'`; if (to === "day") await sql`update bookings set starts_at=now()-interval '1 minute' where id=${i} and status='taken'`; if (to === "pay") await sql`update bookings set pay_after=now() where id=${i} and status='done'`; if (to === "choose") await sql`update bookings set unfilled_at=now()-interval '49 hours' where id=${i} and status='unfilled'`;
       return act.all(b);
     },
     // Test build only: made-up tradies, ready to take jobs, so the whole flow can be tried. Clearly named TEST.
     async pretend(b) {
-      await admin(b); if (!b.on) { if ((await sql`select 1 from bookings b join tradies t on t.id=b.tradie_id where t.sample and b.status in('taken','done','paying') limit 1`).length) throw new Bad("A pretend tradie still has a job. Finish or refund it first."); await sql`update bookings set tradie_id=null where tradie_id in(select id from tradies where sample)`; await sql`delete from tradies where sample`; return act.all(b); }
+      testOnly(); await admin(b); if (!b.on) { if ((await sql`select 1 from bookings b join tradies t on t.id=b.tradie_id where t.sample and b.status in('taken','done','paying') limit 1`).length) throw new Bad("A pretend tradie still has a job. Finish or refund it first."); await sql`update bookings set tradie_id=null where tradie_id in(select id from tradies where sample)`; await sql`delete from tradies where sample`; return act.all(b); }
       const areas = (await sql`select postcode from areas where active`).map((a) => a.postcode);
       for (const [n, who] of [["a", "TEST Tradie A"], ["b", "TEST Tradie B"]]) {
         const [t] = await sql`insert into tradies(business,name,mobile,email,services,areas,approved,confirmed_at,sample,abn,insurer,cover,insured_to,payouts,payouts_ready) values(${who},${who},'0400000000',${`tradie-${n}@example.com`},${Object.keys(SERVICES)},${areas},true,now(),true,'51824753556','TEST Insurer',20000000,today()+300,'practice',true) on conflict(lower(email)) do nothing returning id`; if (!t) continue;
@@ -396,13 +414,13 @@ export function makeBook({ sql, env, http = fetch, store }) {
     },
   };
   return async (req) => {
-    const o = req.headers.get("origin") || "", h = { "Access-Control-Allow-Origin": o === SITE ? o : SITE, "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", Vary: "Origin", "Content-Type": "application/json", "Cache-Control": "no-store" }, send = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: h });
-    if (req.method === "OPTIONS") return new Response(null, { headers: h }); if (req.method !== "POST") return send({ error: "Not found" }, 404);
+    const o = req.headers.get("origin") || "", h = { "Access-Control-Allow-Origin": o === SITE ? o : SITE, "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", Vary: "Origin", "Content-Type": "application/json", "Cache-Control": "no-store" }, reply = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: h });
+    if (req.method === "OPTIONS") return new Response(null, { headers: h }); if (req.method !== "POST") return reply({ error: "Not found" }, 404);
     try {
       const raw = await req.text(); if (raw.length > 4200000) throw new Bad("That photo is too big."); let b; try { b = JSON.parse(raw); } catch { throw new Bad("Something was missing. Try again."); }
       if (!b || !Object.hasOwn(act, b.action) || (!["photo", "paper"].includes(b.action) && raw.length > 20000)) throw new Bad("Something was missing. Try again.");
       const ip = (await hash((env("SUPABASE_SERVICE_ROLE_KEY") || "local") + (req.headers.get("x-forwarded-for") || "").split(",")[0])).slice(0, 32);
-      return send(await act[b.action](b, ip));
-    } catch (e) { if (e instanceof Bad) return send({ error: e.message }, e.status); console.error(e?.message); return send({ error: "Something went wrong. Please try again." }, 500); }
+      const out = await act[b.action](b, ip); await send(5).catch((e) => console.error(e.message)); return reply(out);
+    } catch (e) { if (e instanceof Bad) return reply({ error: e.message }, e.status); console.error(e?.message); return reply({ error: "Something went wrong. Please try again." }, 500); }
   };
 }

@@ -1,8 +1,9 @@
 // Shared by the booking page and the admin page.
 window.Book = (function () {
   'use strict';
-  var API = window.BOOK_API || 'https://gbvsqjgubukhaunpwxyf.supabase.co/functions/v1/book-test'; // test copy only
-  var B = {};
+  var B = { TEST: !/^(www\.)?jobute\.com\.au$/.test(location.hostname) }; // anywhere but the real address is the test copy, with its own data
+  if (window.BOOK_LIVE) B.TEST = false;
+  var API = window.BOOK_API || 'https://gbvsqjgubukhaunpwxyf.supabase.co/functions/v1/' + (B.TEST ? 'book-test' : 'book'), bar = document.getElementById('testbar'); if (bar) bar.hidden = !B.TEST;
   B.el = function (tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   B.add = function (p) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) p.append(arguments[i]); return p; };
   B.money = function (c) { return '$' + (c / 100).toLocaleString('en-AU', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }); };

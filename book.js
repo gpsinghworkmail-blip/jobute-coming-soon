@@ -33,6 +33,12 @@
     var busy, msg = b.querySelector('.msg'); async function check() { var r = await call('area', { postcode: i.input.value }); S.postcode = r.postcode; if (!r.suburbs) return go(wait); if (r.suburbs.indexOf(S.suburb) < 0) S.suburb = ''; S.suburbs = r.suburbs; go(job); }
     f.onsubmit = async function (e) { e.preventDefault(); if (busy) return; busy = b.btn.disabled = true; msg.textContent = ''; try { await check(); } catch (x) { msg.textContent = x.message; } busy = b.btn.disabled = false; };
   }
+  function soon() {
+    show('Book now opens soon', "Fixed-price lawn mowing, gutter cleaning and rubbish removal around Liverpool NSW. You'll see the full price before you pay. Leave your email and we'll tell you when it opens.");
+    var f = el('div', null, 'box'), p = B.field('Your postcode', 'postcode', { inputmode: 'numeric', maxlength: 4, autocomplete: 'postal-code' }), i = B.field('Your email', 'email', { type: 'email', autocomplete: 'email' });
+    add(f, el('h2', 'Join the waitlist'), p, i, B.button('Tell me when it opens', async function () { var r = await call('area', { postcode: p.input.value }); await call('wait', { postcode: r.postcode, email: i.input.value }); f.replaceChildren(el('h2', "You're on the list"), el('p', r.suburbs ? "We'll email you when Book now opens in " + r.postcode + '.' : "We're starting around Liverpool. We'll email you if Book now opens in " + r.postcode + '.')); })); main.append(f);
+    var b = add(el('div', null, 'box'), el('h2', 'Need it done now?'), el('p', 'Post your job free and local tradies will send you quotes, anywhere in Sydney.')), a = el('a', 'Get free quotes', 'btn'), t = el('a', 'Join Book now as a tradie'); a.href = 'post-job.html'; main.append(add(b, a)); t.href = 'book-tradie.html'; main.append(add(el('p', 'Mow lawns, clean gutters or remove rubbish near Liverpool? '), t));
+  }
   function wait() {
     show("We're not in " + S.postcode + ' yet', "Leave your email and we'll tell you when Book now opens there. Or post your job and get free quotes from tradies anywhere in Sydney.");
     var f = el('div', null, 'box'), i = B.field('Your email', 'email', { type: 'email', autocomplete: 'email' });
@@ -73,7 +79,7 @@
   function reuse() { return S.again && S.old.service === S.service && S.old.photos.length; }
   // "Book again" opens the size step with last time's answers, but the safety questions are always asked fresh.
   async function again(t) {
-    if (!info) info = await call('start'); var o = await call('again', { b: t }), r = await call('area', { postcode: o.postcode }); S = { photos: [], answers: {}, again: t, old: o, postcode: o.postcode, service: o.service, size: o.size, suburb: o.suburb, suburbs: r.suburbs, d: { address: o.address, notes: o.notes || '', name: o.name, mobile: o.mobile, email: o.email } };
+    if (!info) info = await call('start'); if (!info.open) return soon(); var o = await call('again', { b: t }), r = await call('area', { postcode: o.postcode }); S = { photos: [], answers: {}, again: t, old: o, postcode: o.postcode, service: o.service, size: o.size, suburb: o.suburb, suburbs: r.suburbs, d: { address: o.address, notes: o.notes || '', name: o.name, mobile: o.mobile, email: o.email } };
     history.replaceState({ step: r.suburbs ? 'size' : 'wait' }, '', location.pathname); if (r.suburbs) size(); else wait();
   }
   async function time() {
@@ -155,11 +161,11 @@
     if ((v = hash.get('k'))) { K = v; try { sessionStorage.setItem('bookKey', v); } catch (e) {} history.replaceState(null, '', location.pathname); }
     try {
       if ((v = hash.get('b'))) return await booking(v); if ((v = hash.get('r'))) return await repeat(v); if ((v = hash.get('a'))) return await again(v); if ((v = hash.get('p'))) { var r = await call('pay', { b: v }); return r.done ? location.hash = 'b=' + r.b : r.practice ? practice(r) : resume(v); }
-      if (!info) { info = await call('start'); } postcode();
+      if (!info) { info = await call('start'); } if (!info.open) return soon(); postcode();
     } catch (e) { show(e.status === 403 ? 'Coming soon' : "We couldn't open this", e.message); if (e.status === 403) { var a = el('a', 'Post a job free', 'btn'); a.href = 'post-job.html'; main.append(a); } }
   }
   var steps = { job: job, size: size, time: time, pay: pay, wait: wait, tooBig: tooBig, unusual: unusual, postcode: postcode };
   addEventListener('popstate', function (e) { if (location.hash) return; if (!info) return route(); (steps[e.state && e.state.step] || postcode)(); });
   addEventListener('hashchange', function () { if (location.hash) route(); });
-  document.getElementById('testbar').hidden = false; route();
+  route();
 })();

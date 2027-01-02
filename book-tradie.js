@@ -29,7 +29,7 @@
     var jobs = ticks('Jobs you want', Object.keys(JOBS).map(function (k) { return [k, JOBS[k]]; })), where = ticks('Areas you cover', areas.map(function (a) { return [a.postcode, a.postcode, a.suburbs.join(', ')]; })), ins = insurance(), c = el('label', null, 'check'), ci = el('input'), cs = el('span'), a = el('a', 'terms'); ci.type = 'checkbox'; a.href = 'terms.html'; a.target = '_blank'; a.rel = 'noopener'; add(cs, 'My details are true, I agree to the ', a, ', and you can email me jobs'); add(c, ci, cs);
     main.append(f, add(box('Your work'), jobs, where), add(box('Your insurance'), ins), c, B.button('Join Book now', async function () {
       if (!ci.checked) throw new Error('Tick the box to agree.'); var b = Object.assign({ services: jobs.picked(), areas: where.picked(), terms: true }, ins.values()); F.forEach(function (x) { b[x[0]] = x[1].value; }); await call('tjoin', b);
-      main.replaceChildren(el('h1', 'Check your email'), el('p', 'We sent you a link. Use it to confirm your email and set up how you get paid. Then we check your ABN and insurance.', 'sub')); scrollTo(0, 0);
+      main.replaceChildren(el('h1', 'Check your email'), el('p', 'We sent you a link. Use it to confirm your email. Then we check your ABN and insurance.', 'sub')); scrollTo(0, 0);
     }), el('p', "We don't ask for photo ID here. Stripe, our payment company, checks that when you set up getting paid.", 'fine'));
   }
 
@@ -46,7 +46,7 @@
     var y = scrollY, good = function (k) { return D.checks.some(function (c) { return c.kind === k && c.current; }); }; main.replaceChildren(el('h1', 'Hi ' + D.name), el('p', D.business + '. Keep this page\'s link private. It\'s your sign-in.', 'sub'));
     if (!D.approved || !D.payoutsReady) {
       var s = box('Get ready for jobs', 'warn'), l = el('ul', null, 'todo'); [['Email confirmed', true], ['How you get paid is set up', D.payoutsReady], ['ABN checked by JobUte', good('abn')], ['ID checked', good('id')], ['Insurance checked by JobUte', good('insurance')], ['Approved', D.approved]].forEach(function (x) { l.append(el('li', (x[1] ? '\u2713 ' : '\u25cb ') + x[0])); }); s.append(l);
-      if (!D.payoutsReady) s.append(el('p', "Stripe, our payment company, checks your ID and takes your bank details. JobUte doesn't see them."), B.button(D.payouts ? 'Finish setting up with Stripe' : 'Set up getting paid', payouts)); else s.append(el('p', "Nothing more for you to do. We'll email you when you're approved.")); main.append(s);
+      if (!D.payoutsReady && !D.payoutsOpen) s.append(el('p', "Your email is confirmed. Book now opens soon, and we'll email you when it's time to set up how you get paid. Nothing to do until then.")); else if (!D.payoutsReady) s.append(el('p', "Stripe, our payment company, checks your ID and takes your bank details. JobUte doesn't see them."), B.button(D.payouts ? 'Finish setting up with Stripe' : 'Set up getting paid', payouts)); else s.append(el('p', "Nothing more for you to do. We'll email you when you're approved.")); main.append(s);
     }
     if (D.approved && D.payoutsReady) {
       main.append(el('h2', 'Jobs you can take')); if (!D.open.length) main.append(add(box(), el('p', "None right now. We'll email you when one comes up.")));

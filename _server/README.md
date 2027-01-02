@@ -14,7 +14,11 @@ This is the source of the `jobs` function on Supabase (project "jobute"). Folder
 
 Fee states: `pending` (charge started, no clear answer yet), `due` (card declined, tradie has to pay), `paid`, `refund_asked`, `refunded`, `cancelled` (homeowner picked someone else before it was paid). Contact details are shared only once the fee is paid.
 
-## Book now (test only)
+## Book now
+
+**Live and test copies.** The function `book` runs live, with the schema and private bucket `book` (also run `book/live.sql`). Here it uses only the live key `BOOK_STRIPE_KEY`, really sends the `outbox` emails, and refuses `practice`, `skip`, `pretend` and `samples`. Customers can book only when `settings.is_open` is true, Stripe is connected and a price is set. GS opens and closes it on the admin page. A database timer calls `tick` every 5 minutes. The pages use the live copy on jobute.com.au and the test copy everywhere else.
+
+**The rest of this section describes the test copy unless it says otherwise.**
 
 - `book/` is the function `book-test`. It uses its own database schema, `booktest`, and a private photo bucket of the same name. The job board's tables are never touched.
 - Database: run `book/schema.sql`, `book/stage2.sql`, then `book/stage3.sql`, with `search_path` set to the schema.
@@ -24,8 +28,7 @@ Fee states: `pending` (charge started, no clear answer yet), `due` (card decline
 - Money: the customer pays JobUte's Stripe account, then a transfer sends the price less the fee to the tradie's own connected Stripe account. Key: `BOOK_STRIPE_TEST_KEY`, or `STRIPE_TEST_KEY` if that isn't set. Without Connect switched on, tradie payments are practice ones.
 - Repeat mowing (`plans`): an email 5 days before each visit, then the saved card is charged 3 days before, at least a day after that email. One visit at a time. Two failed cards in a row stop it. This runs inside `tick`, so the timer must be on before launch.
 - The customer's usual tradie gets the first 2 of the 4 hours. Ratings need a finished job, one each, and can only be hidden with a reason.
-- Remove before launch: `skip` and `pretend` in `core.js` and the "For testing" boxes in `book-admin.js`.
-- `book.html`, `book.js`, `book-tradie.html`, `book-tradie.js`, `book-admin.html`, `book-admin.js`, `book-api.js` and `book.css` are its pages. Merging them to main makes them public, so wait for GS's go.
+- `book.html`, `book.js`, `book-tradie.html`, `book-tradie.js`, `book-admin.html`, `book-admin.js`, `book-api.js` and `book.css` are its pages. They are public.
 - Without the private code from `settings.code`, every booking step answers "Book now isn't open yet".
 - Customer and tradie emails go to the `outbox` table and are never sent. The only email sent is the admin sign-in link, to JobUte's own address.
 - Payments are practice ones until `STRIPE_TEST_KEY` is saved, then Stripe's test card page. A live key is ignored.
