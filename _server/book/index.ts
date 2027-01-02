@@ -8,5 +8,5 @@ const store = {
   async put(id: string, bytes: Uint8Array) { const r = await fetch(`${base}object/${SCHEMA}/${id}.jpg`, { method: "POST", headers: { ...auth, "Content-Type": "image/jpeg" }, body: bytes }); if (!r.ok) throw new Error("photo store " + r.status); },
   async url(id: string) { const r = await fetch(`${base}object/sign/${SCHEMA}/${id}.jpg`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 3600 }) }); return r.ok ? env("SUPABASE_URL") + "/storage/v1" + (await r.json()).signedURL : null; },
 };
-const SITE = "https://TEST-SITE"; // the private test address
+const SITE = "https://jobute-book-test.netlify.app"; // the private test address
 Deno.serve(makeBook({ sql, env: (k: string) => k === "BOOK_SITE" ? SITE : env(k), store }));
