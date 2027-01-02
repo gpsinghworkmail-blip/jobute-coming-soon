@@ -2,7 +2,7 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
-import { makeApp, feeCents } from "../jobs/core.js";
+import { makeApp, feeCents, gstCents } from "../jobs/core.js";
 import { fake } from "./fake.mjs";
 const file = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
 const sql = postgres(process.env.PGURL, { prepare: false, max: 5, onnotice() {} });
@@ -26,7 +26,16 @@ async function setup({ card = "ok", price = 3000, preview } = {}) {
 }
 const sid = (r) => r.url.split("/").pop();
 
-test("fee is 10%, at most $650", () => { assert.deepEqual([3000, 6500, 6501, 20000, 1234.56].map(feeCents), [30000, 65000, 65000, 65000, 12346]); });
+test("fee is 10%, at most $650, plus GST", () => { assert.deepEqual([3000, 6500, 6501, 20000, 1234.56].map(feeCents), [33000, 71500, 71500, 71500, 13581]); assert.deepEqual([33000, 71500, 13581].map(gstCents), [3000, 6500, 1235]); for (let p = 1; p < 7000; p += 0.37) { const c = feeCents(p), f = Math.min(Math.round(p * 10), 65000); assert.equal(c - gstCents(c), f); } });
+
+test("tax invoice when charged, adjustment note when refunded", async () => {
+  const x = await setup(); await sql`update tradies set abn='51824753556'`; await call("accept", x); await call("owner", x);
+  const inv = to(x.email).filter((m) => /^Tax invoice/.test(m.subject)); assert.equal(inv.length, 1);
+  for (const s of [/TAX INVOICE [0-9A-F]{8}/, /Date: \d+ \w+ \d{4}/, /ABN 90 819 033 079/, /To: Tom's \d+, ABN 51824753556/, /before GST: \$300\.00/, /GST: \$30\.00/, /Total including GST: \$330\.00/]) assert.match(inv[0].text, s);
+  assert.ok(!/Olive|0400000002|TEST/.test(inv[0].text)); // safe to pass on
+  await call("fell", { ...x, reason: "off" }); await call("refund", { r: tok(to(ADMIN).at(-1), "r") });
+  const adj = to(x.email).filter((m) => /^Adjustment note/.test(m.subject)); assert.equal(adj.length, 1); assert.match(adj[0].text, /tax invoice [0-9A-F]{8}, dated/); assert.match(adj[0].text, /GST refunded: \$30\.00/);
+});
 
 test("card needed before quoting, and only with consent", async () => {
   const x = await setup({ card: null }); const v = await call("view", x); assert.deepEqual(v.card, { label: null });
@@ -37,11 +46,11 @@ test("card needed before quoting, and only with consent", async () => {
 
 test("winning charges the fee once and swaps details", async () => {
   const x = await setup(); const o = await call("accept", x);
-  assert.equal(o.waiting, false); assert.equal(o.quotes[0].contact.email, x.email); assert.deepEqual(S.took(), [30000]);
+  assert.equal(o.waiting, false); assert.equal(o.quotes[0].contact.email, x.email); assert.deepEqual(S.took(), [33000]);
   const pi = S.calls.find((c) => c.path === "payment_intents"); assert.equal(pi.auth, "Bearer sk_live_x"); assert.equal(pi.b.off_session, "true");
-  const v = await call("view", x); assert.equal(v.contact.email, OWNER); assert.deepEqual(v.fee, { status: "paid", amount: 300 });
-  assert.equal(to(x.email).length, 1); assert.match(to(x.email)[0].text, /charged \$300 to your card \(Visa ending 4242\)/); assert.match(to(ADMIN)[0].text, /don't need to do anything/);
-  await assert.rejects(call("accept", x), /already has/); assert.deepEqual(S.took(), [30000]);
+  const v = await call("view", x); assert.equal(v.contact.email, OWNER); assert.deepEqual(v.fee, { status: "paid", amount: 330 });
+  assert.equal(to(x.email).length, 2); assert.match(to(x.email)[0].text, /charged \$330 to your card \(Visa ending 4242\)/); assert.match(to(ADMIN)[0].text, /don't need to do anything/);
+  await assert.rejects(call("accept", x), /already has/); assert.deepEqual(S.took(), [33000]);
 });
 
 test("declined card: details hidden until paid, then shared with both", async () => {
@@ -52,7 +61,7 @@ test("declined card: details hidden until paid, then shared with both", async ()
   const [a, b] = await Promise.all([call("pay", x), call("pay", x)]); assert.equal(a.url, b.url); // double tap gives one page
   S.finish(sid(a), "ok"); const [v2, o2] = await Promise.all([call("view", x), call("owner", x)]);
   assert.equal((await call("view", x)).contact.email, OWNER); assert.equal((await call("owner", x)).waiting, false); assert.ok(v2 && o2);
-  assert.deepEqual(S.took(), [30000]); assert.equal(to(x.email).filter((m) => /You won/.test(m.subject)).length, 1); assert.equal(to(OWNER).filter((m) => /ready to go/.test(m.subject)).length, 1);
+  assert.deepEqual(S.took(), [33000]); assert.equal(to(x.email).filter((m) => /You won/.test(m.subject)).length, 1); assert.equal(to(OWNER).filter((m) => /ready to go/.test(m.subject)).length, 1);
   const [t] = await sql`select card_label from tradies`; assert.equal(t.card_label, "Visa ending 4242"); assert.ok((await call("pay", x)).ok);
 });
 
@@ -78,13 +87,13 @@ for (const down of ["before", "after"]) test(`Stripe goes quiet ${down} charging
   await assert.rejects(call("repick", x), /still checking/); S.down = null;
   await sql`update fees set created_at=now()-interval '2 days'`; S.idem = {}; // Stripe forgets repeat keys after a day
   await Promise.all([call("view", x), call("owner", x)]).catch(() => {}); assert.equal((await call("view", x)).fee.status, "paid");
-  assert.deepEqual(S.took(), [30000]); assert.equal(to(x.email).filter((m) => /You won/.test(m.subject)).length, 1);
+  assert.deepEqual(S.took(), [33000]); assert.equal(to(x.email).filter((m) => /You won/.test(m.subject)).length, 1);
 });
 
 test("job falls through: tradie asks, GS refunds once", async () => {
   const x = await setup(); await call("accept", x); await call("fell", { ...x, reason: "Owner sold the house" });
   const m = to(ADMIN).at(-1), r = tok(m, "r"); assert.match(m.text, /sold the house/); assert.match(to(OWNER).at(-1).subject, /still going ahead/);
-  await assert.rejects(call("fell", { ...x, reason: "again" }), /no fee/); assert.equal((await call("refund_view", { r })).amount, 300);
+  await assert.rejects(call("fell", { ...x, reason: "again" }), /no fee/); assert.equal((await call("refund_view", { r })).amount, 330);
   assert.equal((await call("refund", { r })).status, "refunded"); await assert.rejects(call("refund", { r }), /already been refunded/); assert.equal(S.refunds.length, 1); assert.equal((await call("view", x)).fee.status, "refunded");
 });
 test("GS can keep the fee, and a refund made in Stripe itself is fine", async () => {
@@ -95,7 +104,7 @@ test("GS can keep the fee, and a refund made in Stripe itself is fine", async ()
 test("switched off: works as before, GS invoices", async () => {
   await sql`update settings set card_fees=false`; const x = await setup({ card: null }); assert.equal((await call("view", x)).card, null);
   await call("quote", { ...x, price: 3000, start: "Mon" }); const q = (await call("owner", x)).quotes[0].id; S.mail.length = 0; const o = await call("accept", { ...x, q });
-  assert.ok(o.quotes[0].contact); assert.match(to(ADMIN)[0].text, /fee to invoice: \$300/); assert.equal(S.calls.length, 0);
+  assert.ok(o.quotes[0].contact); assert.match(to(ADMIN)[0].text, /fee to invoice: \$330/); assert.equal(S.calls.length, 0);
 });
 test("test jobs use the test key only, even when real card fees are off", async () => {
   await sql`update settings set card_fees=false`; const [{ preview_code }] = await sql`select preview_code from settings`; const x = await setup({ preview: preview_code }); await call("accept", x);
@@ -106,5 +115,5 @@ test("a live key in the test slot, or a missing key, is never used", async () =>
 });
 test("quote sent before cards were on, then picked: asks for payment", async () => {
   await sql`update settings set card_fees=false`; const x = await setup({ card: null }); await call("quote", { ...x, price: 800, start: "Mon" }); const q = (await call("owner", x)).quotes[0].id;
-  await sql`update settings set card_fees=true`; assert.equal((await call("accept", { ...x, q })).waiting, true); const p = await call("pay", x); S.finish(sid(p), "ok"); assert.equal((await call("view", x)).contact.email, OWNER); assert.deepEqual(S.took(), [8000]);
+  await sql`update settings set card_fees=true`; assert.equal((await call("accept", { ...x, q })).waiting, true); const p = await call("pay", x); S.finish(sid(p), "ok"); assert.equal((await call("view", x)).contact.email, OWNER); assert.deepEqual(S.took(), [8800]);
 });

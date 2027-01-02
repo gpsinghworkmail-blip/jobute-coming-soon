@@ -39,7 +39,7 @@
       f.querySelector('h2').textContent = d.quote ? 'Your quote is sent' : 'Send your quote'; f.querySelector('.btn').textContent = d.quote ? 'Update quote' : 'Send quote';
       f.price.value = q.price || ''; f.start.value = q.start_text || ''; f.message.value = q.message || '';
       if (d.card) {
-        var fee = el('p', '', 'fine'), change = button('Change card', async function () { f.replaceWith(saveCard(t, j)); }, true), say = function () { var n = Number(f.price.value); fee.textContent = (n > 0 ? 'If you win, JobUte charges ' + money(Math.min(Math.round(n * 10), 65000) / 100) + ' to your ' : 'If you win, JobUte charges 10% of your price, up to $650, to your ') + d.card.label + '. You pay nothing if you don\'t win.'; };
+        var total = function (n) { var c = Math.min(Math.round(n * 10), 65000); return (c + Math.round(c / 10)) / 100; }, fee = el('p', '', 'fine'), change = button('Change card', async function () { f.replaceWith(saveCard(t, j)); }, true), say = function () { var n = Number(f.price.value); fee.textContent = (n > 0 ? 'If you win, JobUte charges ' + money(total(n)) + ' including GST to your ' : 'If you win, JobUte charges 10% of your price plus GST, never more than $715, to your ') + d.card.label + '. You pay nothing if you don\'t win.'; };
         f.price.addEventListener('input', say); say(); f.querySelector('.btn').before(fee); f.append(change);
       }
       form(f, async function (x) { await call('quote', Object.assign(Object.fromEntries(x), { t: t, j: j })); tradie(await call('view', { t: t, j: j }), t, j); $('form h2').scrollIntoView({ block: 'center' }); }); main.append(f);
@@ -49,7 +49,7 @@
   function go(r, t, j) { if (r.url) { location.href = r.url; return new Promise(function () {}); } return call('view', { t: t, j: j }).then(function (d) { tradie(d, t, j); }); }
   function saveCard(t, j) {
     var f = el('form', null, 'box');
-    f.innerHTML = '<h2>Add a card to send a quote</h2><p>Joining and quoting are free. You only pay when a homeowner picks you: 10% of your quote, never more than $650.</p><label class="check"><input type="checkbox" name="agree" required> <span>JobUte can save my card and charge it this fee each time a homeowner picks my quote. I accept the <a href="terms.html" target="_blank" rel="noopener">terms</a>.</span></label><button class="btn" type="submit">Add my card</button><p class="msg" role="alert"></p><p class="fine">You\'ll enter your card on Stripe\'s secure page. JobUte never sees the full number. Nothing is charged today.</p>';
+    f.innerHTML = '<h2>Add a card to send a quote</h2><p>Joining and quoting are free. You only pay when a homeowner picks you: 10% of your quote plus GST, never more than $715 including GST.</p><label class="check"><input type="checkbox" name="agree" required> <span>JobUte can save my card and charge it this fee each time a homeowner picks my quote. I accept the <a href="terms.html" target="_blank" rel="noopener">terms</a>.</span></label><button class="btn" type="submit">Add my card</button><p class="msg" role="alert"></p><p class="fine">You\'ll enter your card on Stripe\'s secure page. JobUte never sees the full number. Nothing is charged today.</p>';
     form(f, async function (x) { await go(await call('card', { t: t, j: j, agree: x.has('agree') }), t, j); }); return f;
   }
   function unpaid(d, t, j) {

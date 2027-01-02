@@ -12,6 +12,8 @@ This is the source of the `jobs` function on Supabase (project "jobute"). Folder
 - Secrets live in Supabase only: `STRIPE_KEY` (live) and `STRIPE_TEST_KEY` (sandbox). A live key is never used for a test job, or the reverse.
 - To turn it off: `update settings set card_fees=false`. Fees already started still finish, and new wins go back to being invoiced by hand.
 
+The fee is 10% of the quote (at most $650) plus 10% GST, so at most $715. `fees.cents` is the total including GST. Each charge sends a tax invoice and each refund an adjustment note.
+
 Fee states: `pending` (charge started, no clear answer yet), `due` (card declined, tradie has to pay), `paid`, `refund_asked`, `refunded`, `cancelled` (homeowner picked someone else before it was paid). Contact details are shared only once the fee is paid.
 
 ## Book now
